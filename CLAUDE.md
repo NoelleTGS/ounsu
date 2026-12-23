@@ -213,7 +213,7 @@ are tracked.
 | Path | What |
 |---|---|
 | `console/osu-game` | The osu! app: `Program.cs`, `ConsoleOsuGame`, `Switch2Settings.cs`, `GameplayGcSession.cs`, `HubSelfTest.cs`, `rd.xml`, `build.sh` and `shim/` (island-side C: `lx_input.c`, `lx_audio_out.c`, `lx_gc.c`, `lx_osu.c` (the `hbx*` symbols osu-framework and the reused SDL3 still look for), BASS stubs). |
-| `probes/` | One bring-up probe per step, each a kaiHEN .nro: hello-island, aot-hello, vk-island, gfx-probe, net-probe, usbhs-tablet (hub-probe runs on the PC). |
+| `probes/` | One bring-up probe per step, each a kaiHEN .nro: hello-island, aot-hello, vk-island, gfx-probe, net-probe, usbhs-probe, usbhs-tablet (hub-probe runs on the PC). |
 | `src/osu-framework`, `src/osu`, `src/mysoundlib` | Patched checkouts, copied **with their uncommitted changes** (git working trees; `patches/*.diff` snapshot them via `tools/export-patches.sh`). Build outputs (bin/obj) weren't copied. |
 | `src/native/{SDL,ffmpeg,veldrid-spirv,realm-dotnet,openssl,sqlite-dl}` | Native sources (patches in `patches/`), built as **musl** static libraries by `tools/build-native.sh` into `build-lx/`. `src/veldrid-src` is an unused leftover copy. |
 | `patches/` | Diff + base commit + notes per external checkout (SDL and ffmpeg unmodified, osu, osu-framework, openssl, realm-dotnet, mysoundlib, veldrid-spirv), `sqlite.md`, and the musl toolchain recipe + syscall-hook patch (`musl.md`). |
