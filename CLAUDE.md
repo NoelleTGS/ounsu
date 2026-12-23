@@ -87,6 +87,8 @@ default**; nxlink is only a development log channel. Never design features aroun
     pumps `appletMainLoop` (in `display_get`); HOME menu / exit request behaviour not yet tested.
     **CPU boost** (ABI 9, 2026-12-23): `lx/host/lx_cpu.c`, Switch 2 -> Performance, default off; `LX_CPU_BOOST=0..2` sets
     the default for test builds.
+    **Software keyboard** (ABI 10, 2026-12-23): `lx/host/lx_keyboard.c` (swkbd) + `shim/lx_input.c` + the framework's
+    `TextBox.showConsoleKeyboard`; opens when a text box gets focus and no USB keyboard is connected.
     Also done 2026-11-14: OptimizationPreference=Speed, and **no GCs during gameplay** (`GameplayGcSession.cs`:
     no-GC region per map, heap limit 3 GiB; FEASIBILITY.md has the leftover pauses outside gameplay, parked by the user).
     1. Later (user's wish): USB drawing tablets. **First look 2026-11-14 (`probes/usb-probe`): parked.** `usb:hs` is

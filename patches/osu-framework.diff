@@ -5084,6 +5084,118 @@ index 54f6e5649..7f0d460f2 100644
          private static bool loadUsingStbi<TPixel>(Stream stream, [CanBeNull] out Image<TPixel> image) where TPixel : unmanaged, IPixel<TPixel>
          {
              image = null;
+diff --git a/osu.Framework/Graphics/UserInterface/TextBox.cs b/osu.Framework/Graphics/UserInterface/TextBox.cs
+index 6bbc0e158..b95a20b68 100644
+--- a/osu.Framework/Graphics/UserInterface/TextBox.cs
++++ b/osu.Framework/Graphics/UserInterface/TextBox.cs
+@@ -9,6 +9,9 @@
+ using System.Globalization;
+ using System.Linq;
+ using System.Text;
++#if OUNSU
++using System.Threading;
++#endif
+ using JetBrains.Annotations;
+ using osu.Framework.Allocation;
+ using osu.Framework.Bindables;
+@@ -1469,7 +1472,12 @@ protected override void OnFocusLost(FocusLostEvent e)
+         protected override bool OnClick(ClickEvent e)
+         {
+             if (!ReadOnly && textInputBound)
++            {
+                 textInput.EnsureActivated(InputProperties);
++#if OUNSU
++                showConsoleKeyboard();
++#endif
++            }
+ 
+             return !ReadOnly;
+         }
+@@ -1479,7 +1487,84 @@ protected override void OnFocus(FocusEvent e)
+             bindInput(e.PreviouslyFocused as TextBox);
+ 
+             updateCaretVisibility();
++#if OUNSU
++            showConsoleKeyboard();
++#endif
++        }
++
++#if OUNSU
++        private static int consoleKeyboardOpen;
++        private static long consoleKeyboardClosedAt;
++
++        /// <summary>
++        /// Without a keyboard connected, opens the console's software keyboard with the current text. Accepting replaces the
++        /// text and commits it, like Enter; cancelling changes nothing. Either way the text box loses focus, so that the
++        /// controller's buttons go to the game again and selecting the text box opens the keyboard again.
++        /// </summary>
++        private void showConsoleKeyboard()
++        {
++            // Dropdowns wrap the text input source and don't take text without a keyboard.
++            if (ReadOnly || Current.Disabled || textInput is not SDLWindowTextInput || OunsuNative.KeyboardConnected)
++                return;
++
++            // Something that hands focus straight back must not open it in a loop.
++            if (Environment.TickCount64 - Interlocked.Read(ref consoleKeyboardClosedAt) < 300)
++                return;
++
++            if (Interlocked.Exchange(ref consoleKeyboardOpen, 1) != 0)
++                return;
++
++            string title = PlaceholderText.ToString();
++            string initial = InputProperties.Type.IsPassword() ? string.Empty : Text;
++            int maxLength = LengthLimit ?? 0;
++            var type = InputProperties.Type;
++
++            new Thread(() =>
++            {
++                string result = null;
++
++                try
++                {
++                    result = OunsuNative.ShowKeyboard(title, initial, maxLength, type);
++                }
++                finally
++                {
++                    Interlocked.Exchange(ref consoleKeyboardClosedAt, Environment.TickCount64);
++                    Interlocked.Exchange(ref consoleKeyboardOpen, 0);
++                }
++
++                Schedule(() => finishConsoleKeyboard(result));
++            }) { IsBackground = true, Name = "Console keyboard" }.Start();
++        }
++
++        private void finishConsoleKeyboard([CanBeNull] string result)
++        {
++            if (!HasFocus)
++                return;
++
++            if (result != null && !Current.Disabled)
++            {
++                if (result != Text)
++                {
++                    FinalizeImeComposition(false);
++
++                    bool beganChange = beginTextChange();
++                    selectionStart = 0;
++                    selectionEnd = text.Length;
++                    if (hasSelection)
++                        removeSelection();
++                    endTextChange(beganChange);
++
++                    insertString(result);
++                    OnUserTextAdded(result);
++                }
++
++                Commit();
++            }
++
++            killFocus();
+         }
++#endif
+ 
+         #endregion
+ 
 diff --git a/osu.Framework/Graphics/Veldrid/Vertices/VeldridVertexUtils.cs b/osu.Framework/Graphics/Veldrid/Vertices/VeldridVertexUtils.cs
 index d863c078a..95db42301 100644
 --- a/osu.Framework/Graphics/Veldrid/Vertices/VeldridVertexUtils.cs
@@ -5345,7 +5457,7 @@ index aad7ad28a..f88a6be27 100644
                  return true;
              }
 diff --git a/osu.Framework/Platform/SDL3/SDL3Window.cs b/osu.Framework/Platform/SDL3/SDL3Window.cs
-index 3c4f08341..577eb7876 100644
+index 3c4f08341..ee0e12bc1 100644
 --- a/osu.Framework/Platform/SDL3/SDL3Window.cs
 +++ b/osu.Framework/Platform/SDL3/SDL3Window.cs
 @@ -94,6 +94,12 @@ public IntPtr WindowHandle
@@ -5387,7 +5499,20 @@ index 3c4f08341..577eb7876 100644
              }
          }
  
-@@ -180,7 +191,11 @@ protected SDL3Window(GraphicsSurfaceType surfaceType, string appName)
+@@ -154,7 +165,12 @@ public IntPtr DisplayHandle
+ 
+         public bool CapsLockPressed => SDL_GetModState().HasFlagFast(SDL_Keymod.SDL_KMOD_CAPS);
+ 
++#if OUNSU
++        // SDL doesn't know the console's keyboard. Without one, text boxes open the console's software keyboard (TextBox).
++        public bool KeyboardAttached => OunsuNative.KeyboardConnected;
++#else
+         public bool KeyboardAttached => SDL_HasKeyboard();
++#endif
+ 
+         /// <summary>
+         /// Represents a handle to this <see cref="SDL3Window"/> instance, used for unmanaged callbacks.
+@@ -180,7 +196,11 @@ protected SDL3Window(GraphicsSurfaceType surfaceType, string appName)
                            SDL3 Revision: {SDL_GetRevision()}
                            SDL3 Video driver: {SDL_GetCurrentVideoDriver()}");
  
@@ -5399,7 +5524,7 @@ index 3c4f08341..577eb7876 100644
  
              SDL_SetLogOutputFunction(&logOutput, IntPtr.Zero);
              SDL_SetEventFilter(&eventFilter, ObjectHandle.Handle);
-@@ -292,6 +307,10 @@ protected void RunFrame()
+@@ -292,6 +312,10 @@ protected void RunFrame()
  
              pollSDLEvents();
  
@@ -5522,16 +5647,18 @@ index 588af2fa1..fb9eeabed 100644
           See https://github.com/NuGet/Home/issues/4514 and https://github.com/dotnet/sdk/issues/765 . -->
 diff --git a/osu.Framework/Platform/OunsuNative.cs b/osu.Framework/Platform/OunsuNative.cs
 new file mode 100644
-index 000000000..b654ba8e7
+index 000000000..787e1d3d2
 --- /dev/null
 +++ b/osu.Framework/Platform/OunsuNative.cs
-@@ -0,0 +1,35 @@
+@@ -0,0 +1,74 @@
 +// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 +// See the LICENCE file in the repository root for full licence text.
 +
 +#if OUNSU
 +using System;
 +using System.Runtime.InteropServices;
++using System.Text;
++using osu.Framework.Input;
 +
 +namespace osu.Framework.Platform
 +{
@@ -5557,6 +5684,43 @@ index 000000000..b654ba8e7
 +            uint* d = stackalloc uint[5];
 +            ounsu_display(d);
 +            return ((int)d[0], (int)d[1], (int)d[3], d[4]);
++        }
++
++        [LibraryImport("ounsu", EntryPoint = "ounsu_keyboard_connected")]
++        private static partial int ounsu_keyboard_connected();
++
++        /// <summary>
++        /// Whether a (USB) keyboard is connected to the console and switched on in the settings.
++        /// </summary>
++        internal static bool KeyboardConnected => ounsu_keyboard_connected() != 0;
++
++        [LibraryImport("ounsu", EntryPoint = "ounsu_keyboard_show", StringMarshalling = StringMarshalling.Utf8)]
++        private static unsafe partial int ounsu_keyboard_show(string title, string initial, int maxChars, int flags, byte* output, int outputSize);
++
++        /// <summary>
++        /// Shows the console's software keyboard over the game and waits for the user. The game keeps running, so this
++        /// must not be called from one of its own threads.
++        /// </summary>
++        /// <returns>The entered text, or <c>null</c> if it was cancelled or couldn't be shown.</returns>
++        internal static unsafe string? ShowKeyboard(string title, string initial, int maxChars, TextInputType type)
++        {
++            // LX_KEYBOARD_* in lx/include/lx_abi.h.
++            int flags = 0;
++            if (type.IsPassword()) flags |= 1;
++            if (type == TextInputType.Decimal) flags |= 4;
++            else if (type.IsNumerical()) flags |= 2;
++            else if (type != TextInputType.Text && type != TextInputType.Name) flags |= 8;
++
++            byte[] output = new byte[4096]; // at most 500 characters
++            int result;
++            fixed (byte* p = output)
++                result = ounsu_keyboard_show(title, initial, maxChars, flags, p, output.Length);
++
++            if (result != 1)
++                return null;
++
++            int length = Array.IndexOf(output, (byte)0);
++            return Encoding.UTF8.GetString(output, 0, length < 0 ? output.Length : length);
 +        }
 +    }
 +}

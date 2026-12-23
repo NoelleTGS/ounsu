@@ -207,6 +207,11 @@ void lx_cpu_boost_set(uint32_t mode) {
     if (HAS(cpu_boost_set)) g_host->cpu_boost_set(mode);
 }
 
+/* ABI 10. */
+int lx_keyboard_show(const struct lx_keyboard *req, char *out, uint32_t out_size) {
+    return HAS(keyboard_show) ? g_host->keyboard_show(req, out, out_size) : -38 /* ENOSYS */;
+}
+
 void lx_display_get(struct lx_display *out) {
     if (HAS(display_get)) {
         g_host->display_get(out);

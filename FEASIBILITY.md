@@ -560,3 +560,19 @@ Tablet: Wacom CTL-671 (056a:0301) with a custom high-polling-rate firmware. Open
 - **Effect, one boosted run against three without:** the five songs loaded in both took 25 to 57% less time to read and
   decode (the menu song 1.21-1.31 s -> 0.71 s). GC pauses looked shorter too, but there are too few samples to say.
   Not measured: handheld, heat, battery, frame times while playing.
+
+## 2026-12-23: the console's software keyboard
+
+- **ABI 10, `lx/host/lx_keyboard.c`:** `swkbdShow`, the full-screen system applet, on a thread of its own. It works from
+  the .nro and the game goes on at 60 fps behind it. The text is never logged.
+- **osu-framework:** `KeyboardAttached` (SDL knows no keyboard here) now comes from hid. Without a keyboard osu! behaves as on
+  phones: search boxes don't take focus by themselves and dropdowns don't search. `TextBox` opens the keyboard on focus
+  or click, with its current text (empty for passwords). OK replaces the text and commits it like Enter, cancel changes
+  nothing, and the box loses focus either way. Chooses a number pad or QWERTY from `TextInputProperties.Type`.
+- **Input is withheld** while the keyboard is open and until everything is released (`hide_from_keyboard` in the shim).
+  Its OK (Plus) and Cancel (X) buttons are osu!'s Escape and Enter, which would otherwise go back or start the map.
+- **Keyboard connected:** the upper 32 bits of libnx's `HidKeyboardState.modifiers` are hid's attributes, bit 0
+  "connected". Reads 0 without a keyboard. The user tested it afterwards: works as expected.
+- **Hardware run kbd1 (docked, controller):** song select search, reopening with the text kept, cancel, the skin rename box
+  and the settings search work; dropdowns don't open it; clean exit. Not tested: handheld and touch, number pad,
+  password and chat boxes.

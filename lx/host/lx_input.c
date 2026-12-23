@@ -114,6 +114,16 @@ static void kbmouse_read(struct lx_input *out) {
     HidKeyboardState kb;
     if (hidGetKeyboardStates(&kb, 1) >= 1) {
         out->kb_modifiers = (uint32_t)kb.modifiers;
+        /* hid keeps two 32-bit sets here: the modifiers, then the attributes, whose bit 0 is "connected" as for the
+           mouse. libnx declares both as one 64-bit field. */
+        out->kb_connected = (uint32_t)(kb.modifiers >> 32) & 1u;
+        static uint32_t last = ~0u;
+        uint32_t attributes = (uint32_t)(kb.modifiers >> 32);
+        if (attributes != last) {
+            last = attributes;
+            lx_logf("lx-input: keyboard attributes 0x%x (%s)", (unsigned)attributes,
+                    out->kb_connected ? "connected" : "not connected");
+        }
         memcpy(out->kb_keys, kb.keys, sizeof out->kb_keys);
     }
     HidMouseState ms[17];

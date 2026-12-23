@@ -102,6 +102,9 @@ void lx_cpu_boost_set(uint32_t mode);
 void lx_cpu_tick(void);
 void lx_cpu_shutdown(void);
 
+/* lx_keyboard.c */
+int lx_keyboard_show(const struct lx_keyboard *req, char *out, uint32_t out_size);
+
 /* lx_vulkan.c (hosts built with VULKAN=1) */
 void *lx_vk_get_instance_proc_addr(void *instance, const char *name);
 void lx_vulkan_destroy_leftovers(void);

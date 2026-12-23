@@ -177,6 +177,7 @@ int main(int argc, char **argv) {
     host.display_set = lx_display_set;
     host.display_get = lx_display_get;
     host.cpu_boost_set = lx_cpu_boost_set;
+    host.keyboard_show = lx_keyboard_show;
 #endif
     host.text_start = (uintptr_t)__code_start;
     host.text_end = (uintptr_t)__rodata_start;

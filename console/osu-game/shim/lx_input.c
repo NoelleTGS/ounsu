@@ -37,6 +37,7 @@
 #include "lx_abi.h"
 
 int lx_input_poll(struct lx_input *out, uint32_t flags); /* island runtime */
+int lx_keyboard_show(const struct lx_keyboard *req, char *out, uint32_t out_size);
 extern void ounsu_log(const char *text);                   /* lx_osu.c */
 
 void __real_SDL_PumpEvents(void);
@@ -554,6 +555,65 @@ static void mice(SDL_WindowID window, int width, int height, uint64_t now) {
     }
 }
 
+/* ---- the console's software keyboard ----------------------------------------------------------------------------
+ * osu-framework's TextBox opens it (ounsu_keyboard_show) when no keyboard is connected. While it is open osu! gets no
+ * input, and afterwards not before everything is released: the press that closed it would click what is behind it. */
+
+#define KEYBOARD_SETTLE_NS 150000000ull   /* the console may report nothing held at first */
+#define KEYBOARD_RELEASE_NS 3000000000ull /* don't wait forever for a stuck button */
+
+static volatile bool keyboard_connected, keyboard_open;
+static uint64_t keyboard_closed_at; /* pump thread; 0: nothing to wait for */
+static bool keyboard_was_open;
+
+int ounsu_keyboard_connected(void) {
+    return keyboard_connected;
+}
+
+/* flags: LX_KEYBOARD_*. Returns 1 accepted, 0 cancelled, < 0 an error. Blocks: not for the update or window thread. */
+int ounsu_keyboard_show(const char *title, const char *initial, int max_chars, int flags, char *out, int out_size) {
+    struct lx_keyboard req = { title, initial, max_chars > 0 ? (uint32_t)max_chars : 0, (uint32_t)flags };
+    if (out_size < 1) return -1;
+    keyboard_open = true;
+    int r = lx_keyboard_show(&req, out, (uint32_t)out_size);
+    keyboard_open = false;
+    return r;
+}
+
+static bool anything_held(void) {
+    if ((input.buttons & 0xFFFFu) || input.touch_count || input.mouse_buttons) return true;
+    for (int side = 0; side < 2; side++)
+        if (input.joymouse[side].buttons) return true;
+    for (size_t i = 0; i < sizeof input.kb_keys; i++)
+        if (input.kb_keys[i]) return true;
+    return false;
+}
+
+/* Takes this poll's input away (which releases what osu! has as held) while the software keyboard is in the way. */
+static void hide_from_keyboard(uint64_t now) {
+    bool open = keyboard_open;
+    if (open) {
+        keyboard_was_open = true;
+    } else if (keyboard_was_open) {
+        keyboard_was_open = false;
+        keyboard_closed_at = now;
+    }
+    if (!open && keyboard_closed_at) {
+        uint64_t since = now - keyboard_closed_at;
+        if (since >= KEYBOARD_RELEASE_NS || (since >= KEYBOARD_SETTLE_NS && !anything_held())) keyboard_closed_at = 0;
+    }
+    if (!open && !keyboard_closed_at) {
+        /* A console that never reports "connected": a keyboard that has typed something counts. */
+        static bool reported;
+        if (input.kb_connected) reported = true;
+        keyboard_connected = kbmouse_on && (input.kb_connected || (keyboard_seen && !reported));
+        return;
+    }
+    uint32_t sensors = input.gyro_sensors;
+    memset(&input, 0, sizeof input);
+    input.gyro_sensors = sensors;
+}
+
 /* ---- the pump -------------------------------------------------------------------------------------------------- */
 
 void __wrap_SDL_PumpEvents(void) {
@@ -605,6 +665,7 @@ void __wrap_SDL_PumpEvents(void) {
                  "and Joy-Con 2 mouse active");
     }
 
+    hide_from_keyboard(now);
     touch(window, width, height);
     mice(window, width, height, now);
     pad(window, width, height, dt);

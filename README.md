@@ -115,6 +115,7 @@ For development, open hbmenu's netloader (press **Y**) and use `nxlink -s -a <co
 | L3 / R3 (stick clicks)      | A / S                                                                         |
 | B (hold)                    | Default bind for the gyro cursor: tilt and turn the controller to move the cursor. B sends nothing to osu! unless you change the bind in-game.       |
 | USB keyboard and mouse      | Work as on a PC (US keyboard layout)                                                        |
+| No keyboard connected       | Selecting a text box opens the console's own keyboard; OK also confirms (like Enter)         |
 | Joy-Con 2 mouse mode        | Slide a Joy-Con on a surface: it moves the cursor, L/ZL or R/ZR click, its stick scrolls    |
 
 The buttons send ordinary keyboard keys, so osu!'s key binding settings can use any of them. If you have Joy-Con mouse mode enabled, it will act as an ordinary controller if you lift it off the surface.

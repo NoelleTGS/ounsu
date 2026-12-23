@@ -14,7 +14,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define LX_ABI_VERSION 9
+#define LX_ABI_VERSION 10
 
 /* Private syscall numbers (above Linux's range), used by the island runtime only. */
 #define LX_SYS_UNMAPSELF 0x10000 /* (base, size): unmap the calling thread's stack and end the thread */
@@ -50,6 +50,19 @@ struct lx_input {
         int32_t wheel;                                  /* the Joy-Con's stick as a wheel, summed, positive upward */
         uint32_t buttons;                               /* HidMouseButton of the newest sample (L/ZL or R/ZR: left) */
     } joymouse[2];
+    uint32_t kb_connected;                              /* version 10: a keyboard is connected */
+};
+
+/* What the software keyboard should ask for (lx/host/lx_keyboard.c). Strings are UTF-8 and may be NULL. */
+#define LX_KEYBOARD_PASSWORD 1u /* hide the text */
+#define LX_KEYBOARD_NUMBER 2u   /* number pad with a minus sign */
+#define LX_KEYBOARD_DECIMAL 4u  /* number pad with a minus sign and a decimal point */
+#define LX_KEYBOARD_LATIN 8u    /* QWERTY only: names, addresses, codes */
+struct lx_keyboard {
+    const char *title;   /* shown above or in the empty text field */
+    const char *initial; /* the text to start with */
+    uint32_t max_chars;  /* 0: the applet's limit (500) */
+    uint32_t flags;      /* LX_KEYBOARD_* */
 };
 
 /* The console's window as the host sees it now (lx/host/lx_display.c). */
@@ -118,6 +131,10 @@ struct lx_host {
     /* Version 9. CPU boost (lx/host/lx_cpu.c): the CPU at the system's loading-boost rate, the GPU unchanged. mode:
        0 off, 1 while docked, 2 always. Kept up by display_get, undone at exit. */
     void (*cpu_boost_set)(uint32_t mode);
+
+    /* Version 10. The console's software keyboard. Blocks the calling thread until the user is done; the program's
+       other threads keep running. 1: accepted, the text is in out (UTF-8); 0: cancelled; < 0: a Linux error. */
+    int (*keyboard_show)(const struct lx_keyboard *req, char *out, uint32_t out_size);
 };
 
 /* Exported by the island. Runs the program on the given main stack and returns its exit status when the program
