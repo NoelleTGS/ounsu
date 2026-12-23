@@ -77,6 +77,7 @@ void lx_display_get(struct lx_display *out) {
     refresh();
     *out = g_now;
     mutexUnlock(&g_lock);
+    lx_cpu_tick();
 }
 
 /* Before the island starts: the console's default size in each mode, the default frame rate (60), so a program that

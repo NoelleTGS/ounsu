@@ -176,6 +176,7 @@ int main(int argc, char **argv) {
     lx_display_init();
     host.display_set = lx_display_set;
     host.display_get = lx_display_get;
+    host.cpu_boost_set = lx_cpu_boost_set;
 #endif
     host.text_start = (uintptr_t)__code_start;
     host.text_end = (uintptr_t)__rodata_start;
@@ -225,6 +226,7 @@ int main(int argc, char **argv) {
     lx_threads_shutdown();
     lx_audio_close();
     lx_input_shutdown();
+    lx_cpu_shutdown();
 #ifdef LX_VULKAN
     lx_vulkan_destroy_leftovers(); /* hbmenu needs the GPU next */
 #endif

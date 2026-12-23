@@ -4,6 +4,7 @@
  * - ounsu_vi_window (osu-framework's OunsuNative.ViWindow): the console's window, from the island runtime.
  * - ounsu_display (OunsuNative.Display): the window's size and frame rate now; ounsu_display_set (the "Switch 2"
  *   settings' Display section): the sizes per console mode and the frame rate.
+ * - ounsu_cpu_boost_set (the Performance section): 0 off, 1 while docked, 2 always.
  * - ounsu_log: osu-game's log lines.
  * - The other "Switch 2" settings' setters live with what they set: lx_input.c, lx_audio_out.c, lx_gc.c.
  */
@@ -17,10 +18,12 @@
 void *lx_vi_window(void); /* island runtime */
 int lx_display_set(uint32_t handheld_height, uint32_t docked_height, uint32_t fps);
 void lx_display_get(struct lx_display *out);
+void lx_cpu_boost_set(uint32_t mode);
 
 void *ounsu_vi_window(void);
 void ounsu_display(uint32_t *out);
 int ounsu_display_set(int handheld_height, int docked_height, int fps);
+void ounsu_cpu_boost_set(int mode);
 void ounsu_log(const char *text);
 
 void *ounsu_vi_window(void) {
@@ -41,6 +44,10 @@ void ounsu_display(uint32_t *out) {
 
 int ounsu_display_set(int handheld_height, int docked_height, int fps) {
     return lx_display_set((uint32_t)handheld_height, (uint32_t)docked_height, (uint32_t)fps);
+}
+
+void ounsu_cpu_boost_set(int mode) {
+    lx_cpu_boost_set((uint32_t)mode);
 }
 
 void ounsu_log(const char *text) {

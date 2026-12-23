@@ -47,6 +47,7 @@ public enum Switch2Setting
     SeparateUIScale,
     UIScaleHandheld,
     UIScaleDocked,
+    CpuBoost,
 }
 
 public partial class Switch2Config : IniConfigManager<Switch2Setting>
@@ -70,6 +71,9 @@ public partial class Switch2Config : IniConfigManager<Switch2Setting>
     public static readonly string[] FRAME_RATE = { "Highest (120 Hz where available)", "60 fps" };
 
     private static readonly int[] frame_rates = { 0, 60 };
+
+    /// <summary>CPU boost choices in the order of the host's modes (lx/host/lx_cpu.c).</summary>
+    public static readonly string[] CPU_BOOST = { "Off", "When docked", "Always" };
 
     private const string filename = "switch2.ini";
 
@@ -116,6 +120,9 @@ public partial class Switch2Config : IniConfigManager<Switch2Setting>
         SetDefault(Switch2Setting.SeparateUIScale, true);
         SetDefault(Switch2Setting.UIScaleHandheld, 0f);
         SetDefault(Switch2Setting.UIScaleDocked, 0f);
+
+        // LX_CPU_BOOST (0 to 2) is the default, for test builds.
+        SetDefault(Switch2Setting.CpuBoost, CPU_BOOST[envInt("LX_CPU_BOOST", 0, 0, 2)]);
 
         // The audio queue and the diagnostics keep their lx-env lines, which are the defaults here.
         SetDefault(Switch2Setting.AudioPeriod, envInt("LX_AUDIO_PERIOD", 128, 16, 1024), 16, 1024);
@@ -219,8 +226,11 @@ public partial class Switch2Config : IniConfigManager<Switch2Setting>
         docked.ValueChanged += _ => display();
         frameRate.ValueChanged += _ => display();
 
+        var cpuBoost = GetBindable<string>(Switch2Setting.CpuBoost);
+        cpuBoost.ValueChanged += e => setCpuBoost(e.NewValue);
+
         // Keeps the bindables (and their handlers) alive as long as the config.
-        applied = new IBindable[] { gyroButton, gyroSpeedX, gyroSpeedY, gyroInvertX, gyroInvertY, usb, mouseSpeed, joyMouse, joyMouseSpeed, period, buffers, handheld, docked, frameRate };
+        applied = new IBindable[] { gyroButton, gyroSpeedX, gyroSpeedY, gyroInvertX, gyroInvertY, usb, mouseSpeed, joyMouse, joyMouseSpeed, period, buffers, handheld, docked, frameRate, cpuBoost };
     }
 
     private IBindable[]? applied;
@@ -295,14 +305,17 @@ public partial class Switch2Config : IniConfigManager<Switch2Setting>
         Switch2Native.SetDisplay(pick(HANDHELD_RESOLUTION, handheld_heights, handheld), pick(DOCKED_RESOLUTION, docked_heights, docked),
             pick(FRAME_RATE, frame_rates, frameRate));
 
+    private static void setCpuBoost(string? choice) => Switch2Native.SetCpuBoost(Math.Max(0, Array.IndexOf(CPU_BOOST, choice)));
+
     /// <summary>
-    /// Sends the display settings to the host before the game host makes its window, so the first swapchain already has
+    /// Sends the display settings (and the CPU boost, so that it helps the start-up too) to the host before the game host makes its window, so the first swapchain already has
     /// the right size. Reads switch2.ini directly (the config manager needs the game's storage, which comes later); a
     /// missing file or line means the default.
     /// </summary>
     public static void ApplyDisplayEarly()
     {
         string? handheld = null, docked = null, frameRate = null;
+        string cpuBoost = CPU_BOOST[envInt("LX_CPU_BOOST", 0, 0, 2)];
 
         try
         {
@@ -320,6 +333,7 @@ public partial class Switch2Config : IniConfigManager<Switch2Setting>
                     if (key == nameof(Switch2Setting.HandheldResolution)) handheld = value;
                     else if (key == nameof(Switch2Setting.DockedResolution)) docked = value;
                     else if (key == nameof(Switch2Setting.FrameRate)) frameRate = value;
+                    else if (key == nameof(Switch2Setting.CpuBoost)) cpuBoost = value;
                 }
             }
         }
@@ -329,6 +343,7 @@ public partial class Switch2Config : IniConfigManager<Switch2Setting>
         }
 
         setDisplay(handheld, docked, frameRate);
+        setCpuBoost(cpuBoost);
     }
 
     private static string? env(string name)
@@ -380,6 +395,15 @@ internal static partial class Switch2Native
         Program.Log($"switch2 settings: display handheld {handheldHeight}, docked {dockedHeight}, {fps} fps: {r}");
     }
 
+    [LibraryImport("ounsu", EntryPoint = "ounsu_cpu_boost_set")]
+    private static partial void ounsu_cpu_boost_set(int mode);
+
+    public static void SetCpuBoost(int mode)
+    {
+        ounsu_cpu_boost_set(mode);
+        Program.Log($"switch2 settings: CPU boost {mode}");
+    }
+
     [LibraryImport("ounsu", EntryPoint = "ounsu_display")]
     private static unsafe partial void ounsu_display(uint* out5);
 
@@ -409,6 +433,8 @@ internal static partial class Switch2Native
     public static void SetDisplay(int handheldHeight, int dockedHeight, int fps) =>
         Program.Log($"switch2 settings: display handheld {handheldHeight}, docked {dockedHeight}, {fps} fps");
 
+    public static void SetCpuBoost(int mode) => Program.Log($"switch2 settings: CPU boost {mode}");
+
     // OUNSU_DOCKED=1 pretends to be docked, to try the per-mode UI scale on the desktop build.
     public static bool Docked() => Environment.GetEnvironmentVariable("OUNSU_DOCKED") == "1";
 #endif
@@ -427,6 +453,7 @@ public partial class Switch2Section : SettingsSection
         Children = new Drawable[]
         {
             new DisplaySettings(config),
+            new PerformanceSettings(config),
             new ImportSettings(config, importNow),
             new GyroSettings(config),
             new JoyConMouseSettings(config),
@@ -484,6 +511,28 @@ public partial class Switch2Section : SettingsSection
                 })
                 {
                     Keywords = new[] { "ui", "scale", "size", "zoom", "docked", "handheld", "tv" },
+                },
+            };
+        }
+    }
+
+    private partial class PerformanceSettings : SettingsSubsection
+    {
+        protected override LocalisableString Header => "Performance";
+
+        public PerformanceSettings(Switch2Config config)
+        {
+            Children = new Drawable[]
+            {
+                new SettingsItemV2(new FormDropdown<string>
+                {
+                    Caption = "CPU boost",
+                    HintText = "Runs the CPU at 1.5 GHz instead of 1.0 (docked) or 1.1 (handheld), the speed the console itself uses while games load. Loading and stutters get shorter; the console gets warmer and the battery drains faster.",
+                    Items = Switch2Config.CPU_BOOST,
+                    Current = config.GetBindable<string>(Switch2Setting.CpuBoost),
+                })
+                {
+                    Keywords = new[] { "cpu", "clock", "speed", "boost", "performance", "stutter", "lag", "battery" },
                 },
             };
         }

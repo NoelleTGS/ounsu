@@ -124,6 +124,7 @@ The buttons send ordinary keyboard keys, so osu!'s key binding settings can use 
 | Subsection | Settings |
 |---|---|
 | Display | Resolution in handheld mode (1080p, 900p, 720p) and docked (Automatic, 4K, 1440p, 1080p, 720p); frame rate (Highest = 120 Hz with variable refresh rate where the screen supports it, or 60 fps); separate UI scale for handheld and docked (on by default: osu!'s UI scale setting remembers one value per mode) |
+| Performance | CPU boost: off (default), when docked, or always. Runs the CPU at 1.5 GHz instead of 1.0/1.1: shorter loading and stutters, but more heat and battery use |
 | Import | Import everything in the import folder now; import new files automatically, and how often to look |
 | Gyro aiming | The button to hold (or another one, which then no longer sends its key), sensitivity, inverted axes |
 | Joy-Con mouse | Which Joy-Cons may act as a mouse (off, left, right, both), sensitivity |

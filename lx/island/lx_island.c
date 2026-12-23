@@ -202,6 +202,11 @@ int lx_display_set(uint32_t handheld_height, uint32_t docked_height, uint32_t fp
     return HAS(display_set) ? g_host->display_set(handheld_height, docked_height, fps) : -38 /* ENOSYS */;
 }
 
+/* ABI 9. */
+void lx_cpu_boost_set(uint32_t mode) {
+    if (HAS(cpu_boost_set)) g_host->cpu_boost_set(mode);
+}
+
 void lx_display_get(struct lx_display *out) {
     if (HAS(display_get)) {
         g_host->display_get(out);

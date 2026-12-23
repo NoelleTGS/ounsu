@@ -85,6 +85,8 @@ default**; nxlink is only a development log channel. Never design features aroun
     **Resolution per console mode + 120 Hz done** (ABI 7, run 17): `lx/host/lx_display.c`, Switch 2 -> Display
     settings, live swapchain recreation on dock/undock and setting changes (FEASIBILITY.md 2026-11-14). The host now
     pumps `appletMainLoop` (in `display_get`); HOME menu / exit request behaviour not yet tested.
+    **CPU boost** (ABI 9, 2026-12-23): `lx/host/lx_cpu.c`, Switch 2 -> Performance, default off; `LX_CPU_BOOST=0..2` sets
+    the default for test builds.
     Also done 2026-11-14: OptimizationPreference=Speed, and **no GCs during gameplay** (`GameplayGcSession.cs`:
     no-GC region per map, heap limit 3 GiB; FEASIBILITY.md has the leftover pauses outside gameplay, parked by the user).
     1. Later (user's wish): USB drawing tablets. **First look 2026-11-14 (`probes/usb-probe`): parked.** `usb:hs` is

@@ -97,6 +97,11 @@ void lx_display_init(void);
 int lx_display_set(uint32_t handheld_height, uint32_t docked_height, uint32_t fps);
 void lx_display_get(struct lx_display *out);
 
+/* lx_cpu.c */
+void lx_cpu_boost_set(uint32_t mode);
+void lx_cpu_tick(void);
+void lx_cpu_shutdown(void);
+
 /* lx_vulkan.c (hosts built with VULKAN=1) */
 void *lx_vk_get_instance_proc_addr(void *instance, const char *name);
 void lx_vulkan_destroy_leftovers(void);

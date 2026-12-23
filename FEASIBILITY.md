@@ -544,3 +544,19 @@ Tablet: Wacom CTL-671 (056a:0301) with a custom high-polling-rate firmware. Open
   managed null dereference shows up with a stack trace, also the ones .NET catches, and each would end the game on the
   console.
 - **osu! repairs its own store:** importing a map again rewrites any file whose content doesn't match its hash.
+- **The card's maps, downloaded again (2026-12-23).** All 41 sets deleted and fetched one at a time through osu!'s own
+  downloader (temporary code, not kept). Checking every file in `osu/files` against its name over FTP takes 20 s for 330
+  MB: the new files all matched. Two traps: `GetAllUsableBeatmapSets()` returns detached sets whose `Files` are empty (use
+  `QueryBeatmapSet(...).PerformRead`), and the bundled intro songs are protected, so "delete all" leaves them (and any
+  damage in them) alone.
+
+## 2026-12-23: devkit check, CPU boost
+
+- **Devkit:** libounce 20261127, OunceVK 20261123.1 and libkaihen 20261201.1 are the newest packages; nothing in the
+  unreleased libounce changes matters here. usbtool-ns2 still doesn't document the control transfer the USB tablet needs.
+- **CPU boost (ABI 9, `lx/host/lx_cpu.c`, setting under Switch 2 -> Performance, default off).** Docked the CPU runs at
+  998.4 MHz. The system's own boost (1523.2 MHz) slows the GPU to 306 MHz, so only the CPU's rate is set, through `clkrst`.
+  On hardware, docked (run boost-on1): 998.4 -> 1523.2 MHz accepted and read back, 998.4 again at exit, clean exit.
+- **Effect, one boosted run against three without:** the five songs loaded in both took 25 to 57% less time to read and
+  decode (the menu song 1.21-1.31 s -> 0.71 s). GC pauses looked shorter too, but there are too few samples to say.
+  Not measured: handheld, heat, battery, frame times while playing.

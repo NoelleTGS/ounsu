@@ -14,7 +14,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define LX_ABI_VERSION 8
+#define LX_ABI_VERSION 9
 
 /* Private syscall numbers (above Linux's range), used by the island runtime only. */
 #define LX_SYS_UNMAPSELF 0x10000 /* (base, size): unmap the calling thread's stack and end the thread */
@@ -114,6 +114,10 @@ struct lx_host {
        per frame from the thread that polls input. */
     int (*display_set)(uint32_t handheld_height, uint32_t docked_height, uint32_t fps);
     void (*display_get)(struct lx_display *out);
+
+    /* Version 9. CPU boost (lx/host/lx_cpu.c): the CPU at the system's loading-boost rate, the GPU unchanged. mode:
+       0 off, 1 while docked, 2 always. Kept up by display_get, undone at exit. */
+    void (*cpu_boost_set)(uint32_t mode);
 };
 
 /* Exported by the island. Runs the program on the given main stack and returns its exit status when the program
