@@ -501,3 +501,46 @@ Tablet: Wacom CTL-671 (056a:0301) with a custom high-polling-rate firmware. Open
   session. Our two runs fit that: one session, converted to a domain at once, every object a domain subservice.
   Rules for the game: exactly one `usb:hs` session per process, domain form, never cloned, never a new session per
   retry (November's blind scan opened a fresh one per try).
+
+## 2026-12-23: osu! 2026.1223.1-lazer
+
+- **Versions.** osu! `2026.1117.0-lazer` → `2026.1223.1-lazer` (115 commits), osu-framework `2026.1117.0` →
+  `2026.1222.0` (10 commits), resources `2026.1112.1` → `2026.1222.0`, `ppy.SDL3-CS` 2026.1002.1 → 2026.1217.0. Realm,
+  SignalR, MessagePack, Newtonsoft and Veldrid unchanged.
+- **SDL moved too**, `8e37db5` (2026-05-31) → `b733aef` (2026-12-17), the commit the new bindings are generated from,
+  still unmodified. The old build was already older than the previous bindings; the event structs and enums have since
+  grown.
+- **Merge.** Framework: no conflicts. osu!: `osu.Game.csproj` as always, and `ModelDownloader.cs` (`Download` now takes
+  the finished request; our two-downloads-at-a-time limit went back on top). File lists and `#if OUNSU` counts (35 / 28)
+  unchanged; no new AOT-risky calls.
+- **Input path changed upstream** (framework #6863): gamepad, joystick, touch and pen events are now handled in SDL's
+  event filter instead of the polled queue. `shim/lx_input.c` pushes with `SDL_PushEvent`, which runs the filter.
+- **Realm schema 52 → 53** (`BeatmapSetInfo.OnlineOffset`). `OunsuRealmCopier` works by reflection and needs no change. An
+  older build can't open the database once this one has migrated it.
+- **Resources.** Ten new files, none changed or removed, so an upload over the existing folder is enough.
+- **.NET stays on 10**, like upstream: a root `global.json` (upstream's pin) keeps an installed SDK 11 from being picked.
+  This build used SDK 10.0.114.
+- **Crashes in song select on a card with damaged files (runs update-1223, -2, -3).** 1633 of 1933 files in the card's
+  `osu/files` no longer matched their hash: every lone LF byte had become CRLF (a text-mode copy, before this update).
+  The desktop comparison build under Xvfb with the same data showed two older bugs that damaged files trigger:
+  - ImageSharp dereferences null on a JPEG without a frame header (19 of the damaged backgrounds). Desktop catches the
+    NullReferenceException; on the console the fault ends the game. All three runs died while loading damaged
+    backgrounds. `TextureUpload` now rejects such files first.
+  - `swr_convert` (mysoundlib's `FFmpegDecoder`) read missing channel planes when a damaged MP3 changed its channel count
+    midway: a crash on desktop too. Fixed; not what ended run -3, which already had this fix.
+  - **Run update-1223-4 (both fixes, hardware): no crash.** About 39 map changes in song select on the still damaged
+    data, ~60 fps, clean exit to hbmenu. In a later session the user found everything else working (new results screen,
+    UI scale per mode), except that no song would play, new downloads included.
+- **No song plays after one damaged hitsound.** A damaged WAV's chunk header pointed past the end of the file. The
+  console's file system fails such a read (EIO; Linux returns 0), osu-framework's audio callback turned the exception
+  into "0 bytes", and FFmpeg retries that forever. All tracks and samples share one decoder thread, so nothing loaded
+  after it (and the log grew by 219 MB). Fixed in `lx/host/lx_fd.c` (such a read returns 0) and in
+  `SDL3AudioFileCallbacks` (an exception ends the file). Simulated on the PC with failing reads past the end: 82 of the
+  card's 336 audio files got stuck before, none after. **Confirmed on the console (run update-1223-5):** the
+  same results screen that started the loop, about 25 map changes between damaged and good songs, two maps played, no
+  read errors, clean exit after 318 s. A map whose own song is damaged still stays at the start: download it again.
+- **The ESP32 controller (`switchpad`) can drive osu!:** X = Enter, D-pad = arrows, Plus = Escape, left stick + A = click.
+- **Finding faults the console can't report:** run the desktop build under gdb with `handle SIGSEGV stop print pass`. Every
+  managed null dereference shows up with a stack trace, also the ones .NET catches, and each would end the game on the
+  console.
+- **osu! repairs its own store:** importing a map again rewrites any file whose content doesn't match its hash.

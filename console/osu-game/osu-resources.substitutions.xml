@@ -5,6 +5,7 @@
     <resource name="osu.Game.Resources.Fonts.Noto.bmfont-bopomofo.bmfc" action="remove" />
     <resource name="osu.Game.Resources.Fonts.Noto.bmfont-cjk-basic.bmfc" action="remove" />
     <resource name="osu.Game.Resources.Fonts.Noto.bmfont-cjk-compatibility.bmfc" action="remove" />
+    <resource name="osu.Game.Resources.Fonts.Torus.Torus-Light-Numeric.bmfc" action="remove" />
     <resource name="osu.Game.Resources.Fonts.Venera.Venera-settings.bmfc" action="remove" />
     <resource name="osu.Game.Resources.Fonts.Inter.Inter-Bold.bin" action="remove" />
     <resource name="osu.Game.Resources.Fonts.Inter.Inter-BoldItalic.bin" action="remove" />
@@ -21,6 +22,7 @@
     <resource name="osu.Game.Resources.Fonts.Noto.Noto-Hangul.bin" action="remove" />
     <resource name="osu.Game.Resources.Fonts.Noto.Noto-Thai.bin" action="remove" />
     <resource name="osu.Game.Resources.Fonts.Torus.Torus-Bold.bin" action="remove" />
+    <resource name="osu.Game.Resources.Fonts.Torus.Torus-Light-Numeric.bin" action="remove" />
     <resource name="osu.Game.Resources.Fonts.Torus.Torus-Light.bin" action="remove" />
     <resource name="osu.Game.Resources.Fonts.Torus.Torus-Regular.bin" action="remove" />
     <resource name="osu.Game.Resources.Fonts.Torus.Torus-SemiBold.bin" action="remove" />
@@ -238,6 +240,7 @@
     <resource name="osu.Game.Resources.Fonts.Torus_Alternate.Torus-Alternate-Regular_0.png" action="remove" />
     <resource name="osu.Game.Resources.Fonts.Torus_Alternate.Torus-Alternate-SemiBold_0.png" action="remove" />
     <resource name="osu.Game.Resources.Fonts.Torus.Torus-Bold_0.png" action="remove" />
+    <resource name="osu.Game.Resources.Fonts.Torus.Torus-Light-Numeric_0.png" action="remove" />
     <resource name="osu.Game.Resources.Fonts.Torus.Torus-Light_0.png" action="remove" />
     <resource name="osu.Game.Resources.Fonts.Torus.Torus-Regular_0.png" action="remove" />
     <resource name="osu.Game.Resources.Fonts.Torus.Torus-SemiBold_0.png" action="remove" />
@@ -1070,6 +1073,7 @@
     <resource name="osu.Game.Resources.Textures.Icons.Mods.mod-random.png" action="remove" />
     <resource name="osu.Game.Resources.Textures.Icons.Mods.mod-relax.png" action="remove" />
     <resource name="osu.Game.Resources.Textures.Icons.Mods.mod-repel.png" action="remove" />
+    <resource name="osu.Game.Resources.Textures.Icons.Mods.mod-rotten-fruits.png" action="remove" />
     <resource name="osu.Game.Resources.Textures.Icons.Mods.mod-score-v2.png" action="remove" />
     <resource name="osu.Game.Resources.Textures.Icons.Mods.mod-seven-keys.png" action="remove" />
     <resource name="osu.Game.Resources.Textures.Icons.Mods.mod-simplified-rhythm.png" action="remove" />
@@ -1091,6 +1095,7 @@
     <resource name="osu.Game.Resources.Textures.Icons.Mods.mod-wiggle.png" action="remove" />
     <resource name="osu.Game.Resources.Textures.Icons.Mods.mod-wind-down.png" action="remove" />
     <resource name="osu.Game.Resources.Textures.Icons.Mods.mod-wind-up.png" action="remove" />
+    <resource name="osu.Game.Resources.Textures.Icons.multi.png" action="remove" />
     <resource name="osu.Game.Resources.Textures.Icons.music.png" action="remove" />
     <resource name="osu.Game.Resources.Textures.Icons.news.png" action="remove" />
     <resource name="osu.Game.Resources.Textures.Icons.next-circle.png" action="remove" />
@@ -1118,6 +1123,7 @@
     <resource name="osu.Game.Resources.Textures.Icons.settings.png" action="remove" />
     <resource name="osu.Game.Resources.Textures.Icons.skin-a.png" action="remove" />
     <resource name="osu.Game.Resources.Textures.Icons.skin-b.png" action="remove" />
+    <resource name="osu.Game.Resources.Textures.Icons.solo.png" action="remove" />
     <resource name="osu.Game.Resources.Textures.Icons.star.png" action="remove" />
     <resource name="osu.Game.Resources.Textures.Icons.storyboard.png" action="remove" />
     <resource name="osu.Game.Resources.Textures.Icons.team.png" action="remove" />
@@ -1339,6 +1345,8 @@
     <resource name="osu.Game.Resources.Samples.Multiplayer.Matchmaking.Ranked.card-play-2.wav" action="remove" />
     <resource name="osu.Game.Resources.Samples.Multiplayer.Matchmaking.Ranked.card-select-1.wav" action="remove" />
     <resource name="osu.Game.Resources.Samples.Multiplayer.Matchmaking.Ranked.message.wav" action="remove" />
+    <resource name="osu.Game.Resources.Samples.Multiplayer.Matchmaking.Ranked.rank-tier-unlock.wav" action="remove" />
+    <resource name="osu.Game.Resources.Samples.Multiplayer.Matchmaking.Ranked.rank-tier-xp.wav" action="remove" />
     <resource name="osu.Game.Resources.Samples.Multiplayer.Matchmaking.Ranked.Results.dmg-fly.wav" action="remove" />
     <resource name="osu.Game.Resources.Samples.Multiplayer.Matchmaking.Ranked.Results.dmg-hit-1hp.wav" action="remove" />
     <resource name="osu.Game.Resources.Samples.Multiplayer.Matchmaking.Ranked.Results.dmg-hit-final.wav" action="remove" />
@@ -1401,6 +1409,8 @@
     <resource name="osu.Game.Resources.Samples.Results.statistics-panel-pop-in.wav" action="remove" />
     <resource name="osu.Game.Resources.Samples.Results.statistics-panel-pop-out.wav" action="remove" />
     <resource name="osu.Game.Resources.Samples.Results.swoosh-up.wav" action="remove" />
+    <resource name="osu.Game.Resources.Samples.Results.V2.rank-swoosh-in.wav" action="remove" />
+    <resource name="osu.Game.Resources.Samples.Results.V2.score-tick.wav" action="remove" />
     <resource name="osu.Game.Resources.Samples.SongSelect.confirm-selection.wav" action="remove" />
     <resource name="osu.Game.Resources.Samples.SongSelect.leaderboard-score.wav" action="remove" />
     <resource name="osu.Game.Resources.Samples.SongSelect.metadata-wedge-pop-in.wav" action="remove" />

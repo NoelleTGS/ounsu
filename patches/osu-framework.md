@@ -1,6 +1,6 @@
 # osu-framework (`src/osu-framework`)
 
-Upstream: [ppy/osu-framework](https://github.com/ppy/osu-framework), tag `2026.1117.0` (`osu-framework.base`). Patch:
+Upstream: [ppy/osu-framework](https://github.com/ppy/osu-framework), tag `2026.1222.0` (`osu-framework.base`). Patch:
 `osu-framework.diff`. `src/osu` references this checkout instead of the NuGet package.
 
 ## 1. PR #6002 merged (SDL3 audio)
@@ -29,6 +29,8 @@ points it binds are implemented in `console/osu-game/shim/lx_osu.c`.
 | `Graphics/Veldrid/Vertices/VeldridVertexUtils.cs` | Vertex attributes in byte-offset order (NativeAOT's field order can differ) |
 | `Graphics/Rendering/Renderer.cs` | Skips a layout self-check that needs marshalling metadata NativeAOT lacks |
 | `Graphics/Shaders/ShaderCompilationStore.cs` | Rejects shader-cache entries written by broken builds (they crashed the GPU driver) |
+| `Audio/Callbacks/SDL3AudioFileCallbacks.cs` | A failed read ends the file. Upstream returns 0, which FFmpeg retries forever, blocking the only decoder thread |
+| `Graphics/Textures/TextureUpload.cs` | Rejects damaged JPEGs without a frame header: ImageSharp dereferences null on them, which ends the game on the console |
 | `Bindables/Bindable.cs`, `Bindables/INotifyValueChangedUntyped.cs`, `Configuration/InputConfigManager.cs` | Non-generic value subscription (no `MakeGenericMethod` over value types) |
 | `Audio/Track/TrackSDL3.cs`, `Audio/SDL3AudioManager.cs`, `Configuration/FrameworkConfigManager.cs` | A track's first read and decode run on the decoder thread, not the audio thread, and FFmpeg reads through a 64 KiB buffer (each read is a syscall to the SD card); mysoundlib is compiled in; SDL3 is the only audio driver |
 | `Audio/Track/TrackBass.cs` | Copes with the BASS stubs (every call returns 0) |
@@ -39,6 +41,6 @@ points it binds are implemented in `console/osu-game/shim/lx_osu.c`.
 ## Restoring
 
 ```sh
-git -C src/osu-framework checkout -f 932a5529e34eb8a0f993d51f3c3d501faf921055
+git -C src/osu-framework checkout -f 5b63f685ccf45aaecb2bbd89d49f702ac2ffe022
 git -C src/osu-framework apply --whitespace=nowarn patches/osu-framework.diff
 ```

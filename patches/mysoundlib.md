@@ -16,8 +16,9 @@ no dynamic loading, so this port compiles both halves straight into the osu! bin
 | `library/NativeAudioLibrary.cs` | SDL3 comes from osu-framework's own binding (one binary) |
 | `library/SegmentedPcm.cs` (new), `library/Decoder.cs`, `library/TrackSDL3AudioPlayer.cs` | Decoded songs are stored as 16-bit PCM in 64 KiB segments. Upstream kept the whole decoded song in one array and re-allocated and copied the whole song whenever decoding ran past FFmpeg's duration estimate; on the console's small heap, those big arrays fragmented memory and crashed the game after a few songs |
 | `library/Mixer.cs` | Bug fix: the buffer-size check was inverted, so the mix buffer shrank and never grew, and a larger SDL request (44.1 → 48 kHz resampling varies it) overflowed |
+| `library/FFmpegDecoder.cs` | Bug fix: the resampler is set up again when a stream changes channels, rate or sample format midway (damaged MP3s do). `swr_convert` read missing channel planes and crashed the game |
 
-The Mixer fix is a plain upstream bug; worth reporting to mysoundlib.
+The Mixer and FFmpegDecoder fixes are plain upstream bugs; worth reporting to mysoundlib.
 
 ## Restoring
 

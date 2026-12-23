@@ -98,6 +98,95 @@ index 3d20a47..3f4645c 100644
          }
  
          public delegate void DataCallback(ReadOnlySpan<byte> data, bool done);
+diff --git a/library/FFmpegDecoder.cs b/library/FFmpegDecoder.cs
+index 8b5e6a1..6799763 100644
+--- a/library/FFmpegDecoder.cs
++++ b/library/FFmpegDecoder.cs
+@@ -116,10 +116,26 @@ namespace native_audio_library
+             if (avcodec_open2(cc, codec, null) < 0)
+                 return -4;
+ 
+-            AVChannelLayout srcChLayout = cc->ch_layout;
+-            int srcRate = cc->sample_rate;
+-            AVSampleFormat srcFmt = cc->sample_fmt;
++            int ret = setupResampler(&cc->ch_layout, cc->sample_rate, cc->sample_fmt);
++            if (ret < 0)
++                return ret;
++
++            frame = av_frame_alloc();
++            pkt = av_packet_alloc();
+ 
++            if (frame == null || pkt == null)
++                return -6;
++
++            return 0;
++        }
++
++        // The input format swrContext was set up for (no swrContext: it equals the output format).
++        private int srcChannels;
++        private int srcRate;
++        private AVSampleFormat srcFmt;
++
++        private int setupResampler(AVChannelLayout* layout, int rate, AVSampleFormat fmt)
++        {
+             AVChannelLayout dstChLayout;
+             av_channel_layout_default(&dstChLayout, audioSpec.channels);
+ 
+@@ -133,31 +149,40 @@ namespace native_audio_library
+             else
+                 return -5;
+ 
+-            if (av_channel_layout_compare(&srcChLayout, &dstChLayout) != 0
+-                || srcRate != dstRate || srcFmt != dstFmt)
++            srcChannels = 0; // until this succeeds
++
++            fixed (SwrContext** pp = &swrContext)
+             {
+-                fixed (SwrContext** pp = &swrContext)
++                swr_free(pp);
++
++                if (av_channel_layout_compare(layout, &dstChLayout) != 0 || rate != dstRate || fmt != dstFmt)
+                 {
+-                    if (swr_alloc_set_opts2(pp, &dstChLayout, dstFmt, dstRate, &srcChLayout, srcFmt, srcRate, 0, null) != 0)
++                    if (swr_alloc_set_opts2(pp, &dstChLayout, dstFmt, dstRate, layout, fmt, rate, 0, null) != 0)
+                         return -5;
+-                }
+ 
+-                swr_init(swrContext);
+-                if (swr_is_initialized(swrContext) <= 0)
+-                    return -5;
++                    swr_init(swrContext);
++                    if (swr_is_initialized(swrContext) <= 0)
++                        return -5;
++                }
+             }
+ 
+-            frame = av_frame_alloc();
+-            pkt = av_packet_alloc();
+-
+-            if (frame == null || pkt == null)
+-                return -6;
+-
++            srcChannels = layout->nb_channels;
++            srcRate = rate;
++            srcFmt = fmt;
+             return 0;
+         }
+ 
+         private int processFrame(AVFrame* frame)
+         {
++            // Damaged files can switch between mono and stereo (or change rate) mid-stream. swr_convert would then read
++            // channel planes the frame doesn't have (crash).
++            if (frame != null && (frame->ch_layout.nb_channels != srcChannels || frame->sample_rate != srcRate || frame->format != (int)srcFmt))
++            {
++                int ret = setupResampler(&frame->ch_layout, frame->sample_rate, (AVSampleFormat)frame->format);
++                if (ret < 0)
++                    return ret;
++            }
++
+             int sampleCount = 0;
+             byte*[]? source = null;
+ 
 diff --git a/library/Mixer.cs b/library/Mixer.cs
 index ff996d9..1eebca7 100644
 --- a/library/Mixer.cs

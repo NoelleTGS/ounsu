@@ -413,6 +413,9 @@ static long hfile_rw(struct hfile *h, void *buf, size_t len, int64_t off, int is
     } else {
         ssize_t n = is_write ? write(h->fd, buf, len) : read(h->fd, buf, len);
         r = n < 0 ? lx_errno(errno) : n;
+        /* The console's file system fails a read that starts past the end of the file (EIO). Linux returns 0. */
+        struct stat st;
+        if (n < 0 && !is_write && fstat(h->fd, &st) == 0 && where >= st.st_size) r = 0;
     }
     mutexUnlock(&h->lock);
     if (at) *at = where < 0 ? 0 : (uint64_t)where;

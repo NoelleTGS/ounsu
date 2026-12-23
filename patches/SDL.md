@@ -1,6 +1,6 @@
 # SDL (`src/native/SDL`)
 
-Upstream: [libsdl-org/SDL](https://github.com/libsdl-org/SDL) 3.4.x, base in `SDL.base` (`8e37db5`), **unmodified**
+Upstream: [libsdl-org/SDL](https://github.com/libsdl-org/SDL) main, the commit `ppy.SDL3-CS` 2026.1217.0 is generated from, base in `SDL.base` (`b733aef`), **unmodified**
 (`SDL.diff` is empty).
 
 **SDL's own `CLAUDE.md` forbids AI-generated code in SDL.** Anything the port needs from SDL goes into the port's own
@@ -19,6 +19,6 @@ or Wayland) into `build-lx/libSDL3.a`.
 ## Restoring
 
 ```sh
-git -C src/native/SDL checkout -f 8e37db5e797b6167f3a00d697d816a684bd259c7
+git -C src/native/SDL checkout -f b733aef37d2f4f48d201a2a98603160dde8b797e
 sh tools/build-native.sh sdl
 ```

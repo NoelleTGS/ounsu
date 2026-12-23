@@ -116,7 +116,7 @@ index 8f2752020b..34ccaad2cf 100644
                      return new DirectoryArchiveReader(Path);
                  if (File.Exists(Path))
 diff --git a/osu.Game/Database/ModelDownloader.cs b/osu.Game/Database/ModelDownloader.cs
-index 9eef01a7d9..45914b725b 100644
+index 84b5c7f865..730fb0bd85 100644
 --- a/osu.Game/Database/ModelDownloader.cs
 +++ b/osu.Game/Database/ModelDownloader.cs
 @@ -5,6 +5,7 @@
@@ -127,9 +127,9 @@ index 9eef01a7d9..45914b725b 100644
  using System.Threading.Tasks;
  using Humanizer;
  using osu.Framework.Logging;
-@@ -44,9 +45,26 @@ protected ModelDownloader(IModelImporter<TModel> importer, IAPIProvider? api)
-         /// <returns>The request object.</returns>
-         protected abstract ArchiveDownloadRequest<T> CreateDownloadRequest(T model, bool minimiseDownloadSize);
+@@ -39,9 +40,26 @@ protected ModelDownloader(IModelImporter<TModel> importer, IAPIProvider? api)
+             this.api = api;
+         }
  
 +#if OUNSU
 +        // Switch 2 port: at most two downloads (download + import) at a time. Many parallel downloads each held a
@@ -139,9 +139,9 @@ index 9eef01a7d9..45914b725b 100644
 +        private static readonly SemaphoreSlim ounsu_download_slots = new SemaphoreSlim(2);
 +#endif
 +
-         protected bool Download(T model, bool minimiseDownloadSize, TModel? originalModel)
+         protected bool Download(ArchiveDownloadRequest<T> request, TModel? originalModel)
          {
-             if (!canDownload(model)) return false;
+             if (!canDownload(request.Model)) return false;
 +#if OUNSU
 +            int ounsuSlot = 0; // 0 queued, 1 holding a slot, 2 finished (success, failure or cancel)
 +
@@ -152,9 +152,9 @@ index 9eef01a7d9..45914b725b 100644
 +            }
 +#endif
  
-             var request = CreateDownloadRequest(model, minimiseDownloadSize);
- 
-@@ -81,11 +99,17 @@ protected bool Download(T model, bool minimiseDownloadSize, TModel? originalMode
+             DownloadNotification notification = new DownloadNotification
+             {
+@@ -74,11 +92,17 @@ protected bool Download(ArchiveDownloadRequest<T> request, TModel? originalModel
                              DownloadFailed?.Invoke(request);
  
                          CurrentDownloads.Remove(request);
@@ -172,7 +172,7 @@ index 9eef01a7d9..45914b725b 100644
  
              notification.CancelRequested += () =>
              {
-@@ -96,7 +120,27 @@ protected bool Download(T model, bool minimiseDownloadSize, TModel? originalMode
+@@ -89,7 +113,27 @@ protected bool Download(ArchiveDownloadRequest<T> request, TModel? originalModel
              CurrentDownloads.Add(request);
              PostNotification?.Invoke(notification);
  
@@ -259,7 +259,7 @@ index 5d4c1ff378..940ff532a4 100644
          public static List<Live<T>> ToLiveUnmanaged<T>(this IEnumerable<T> realmList)
              where T : RealmObject, IHasGuidPrimaryKey
 diff --git a/osu.Game/Graphics/UserInterface/RollingCounter.cs b/osu.Game/Graphics/UserInterface/RollingCounter.cs
-index ac276450d5..a3472491e7 100644
+index b1fdbfd0d2..1144df6509 100644
 --- a/osu.Game/Graphics/UserInterface/RollingCounter.cs
 +++ b/osu.Game/Graphics/UserInterface/RollingCounter.cs
 @@ -160,9 +160,38 @@ protected virtual void TransformCount(T currentValue, T newValue)
@@ -559,10 +559,10 @@ index 00f0f873b8..10ccb462a0 100644
              ClientWebSocket socket = new ClientWebSocket();
              socket.Options.SetRequestHeader(@"Authorization", @$"Bearer {api.AccessToken}");
 diff --git a/osu.Game/Online/PersistentEndpointClientConnector.cs b/osu.Game/Online/PersistentEndpointClientConnector.cs
-index 7064906be4..5d4b3ea0a7 100644
+index 027790c4eb..dfebd3d55a 100644
 --- a/osu.Game/Online/PersistentEndpointClientConnector.cs
 +++ b/osu.Game/Online/PersistentEndpointClientConnector.cs
-@@ -38,6 +38,23 @@ public abstract class PersistentEndpointClientConnector : IDisposable
+@@ -40,6 +40,23 @@ public abstract class PersistentEndpointClientConnector : IDisposable
          /// </summary>
          private int retryDelay = 3000;
  
@@ -586,9 +586,9 @@ index 7064906be4..5d4b3ea0a7 100644
          /// <summary>
          /// Constructs a new <see cref="PersistentEndpointClientConnector"/>.
          /// </summary>
-@@ -85,6 +102,9 @@ private async Task connectIfPossible()
-         private async Task connect()
-         {
+@@ -89,6 +106,9 @@ private async Task connect()
+                 return;
+ 
              cancelExistingConnect();
 +#if OUNSU_HUBS
 +            Interlocked.Increment(ref connectGeneration);
@@ -596,8 +596,8 @@ index 7064906be4..5d4b3ea0a7 100644
              // reset retry delay to default.
              retryDelay = 3000;
  
-@@ -118,6 +138,9 @@ private async Task connect()
-                         await CurrentConnection.ConnectAsync(cancellationToken).ConfigureAwait(false);
+@@ -122,6 +142,9 @@ private async Task connect()
+                         await currentConnection.ConnectAsync(cancellationToken).ConfigureAwait(false);
  
                          Logger.Log($"{ClientName} connected!", LoggingTarget.Network);
 +#if OUNSU_HUBS
@@ -606,7 +606,7 @@ index 7064906be4..5d4b3ea0a7 100644
                          isConnected.Value = true;
                          return;
                      }
-@@ -171,6 +194,37 @@ private async Task onConnectionClosed(Exception? ex, CancellationToken cancellat
+@@ -175,6 +198,37 @@ private async Task onConnectionClosed(Exception? ex, CancellationToken cancellat
              else
                  Logger.Log($"{ClientName} disconnected", LoggingTarget.Network);
  
@@ -645,10 +645,10 @@ index 7064906be4..5d4b3ea0a7 100644
              if (!hasBeenCancelled)
                  await Task.Run(connect, CancellationToken.None).ConfigureAwait(false);
 diff --git a/osu.Game/OsuGameBase.cs b/osu.Game/OsuGameBase.cs
-index 6119640b2c..65d3f75c8f 100644
+index b098661614..e039636f00 100644
 --- a/osu.Game/OsuGameBase.cs
 +++ b/osu.Game/OsuGameBase.cs
-@@ -281,7 +281,12 @@ private void load(ReadableKeyCombinationProvider keyCombinationProvider, Framewo
+@@ -282,7 +282,12 @@ private void load(ReadableKeyCombinationProvider keyCombinationProvider, Framewo
                  VersionHash = $"{Version}-{RuntimeInfo.OS}".ComputeMD5Hash();
              }
  
@@ -710,10 +710,10 @@ index 990c1c839b..fb98fa5c3f 100644
              // This is a hotfix for ongoing bass issues we are trying to resolve (see https://www.un4seen.com/forum/?topic=20482.msg145474#msg145474)
              //
 diff --git a/osu.Game/Screens/Play/SubmittingPlayer.cs b/osu.Game/Screens/Play/SubmittingPlayer.cs
-index 72c6b8e39f..5fb22b10f4 100644
+index 5320d0ce29..feb3ec716a 100644
 --- a/osu.Game/Screens/Play/SubmittingPlayer.cs
 +++ b/osu.Game/Screens/Play/SubmittingPlayer.cs
-@@ -88,7 +88,12 @@ private void load()
+@@ -87,7 +87,12 @@ private void load()
  
          protected override GameplayClockContainer CreateGameplayClockContainer(WorkingBeatmap beatmap, double gameplayStart) => new MasterGameplayClockContainer(beatmap, gameplayStart)
          {
@@ -726,7 +726,7 @@ index 72c6b8e39f..5fb22b10f4 100644
          };
  
          protected override void LoadAsyncComplete()
-@@ -114,6 +119,17 @@ private bool handleTokenRetrieval()
+@@ -113,6 +118,17 @@ private bool handleTokenRetrieval()
                  return false;
              }
  
@@ -776,7 +776,7 @@ index a4cd356339..76efd565f1 100644
              if (bindableWithValueType == null)
                  return;
 diff --git a/osu.Game/osu.Game.csproj b/osu.Game/osu.Game.csproj
-index 91a13c3859..4d6ba122d4 100644
+index 8b25000884..a75b4eb5b5 100644
 --- a/osu.Game/osu.Game.csproj
 +++ b/osu.Game/osu.Game.csproj
 @@ -17,6 +17,18 @@
@@ -802,8 +802,8 @@ index 91a13c3859..4d6ba122d4 100644
        <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
      </PackageReference>
      <PackageReference Include="Realm" Version="20.1.0"/>
--    <PackageReference Include="ppy.osu.Framework" Version="2026.1117.0"/>
-     <PackageReference Include="ppy.osu.Game.Resources" Version="2026.1112.1"/>
+-    <PackageReference Include="ppy.osu.Framework" Version="2026.1222.0"/>
+     <PackageReference Include="ppy.osu.Game.Resources" Version="2026.1222.0" />
      <PackageReference Include="Sentry" Version="6.11.0"/>
      <PackageReference Include="SharpCompress" Version="0.50.4"/>
 diff --git a/Directory.Build.targets b/Directory.Build.targets

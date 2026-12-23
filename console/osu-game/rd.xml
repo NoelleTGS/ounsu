@@ -55,6 +55,7 @@
       <Type Name="System.Collections.Generic.Dictionary`2[[osu.Game.Rulesets.Taiko.Difficulty.Preprocessing.TaikoDifficultyHitObject,osu.Game.Rulesets.Taiko],[System.Double,System.Private.CoreLib]]" Dynamic="Required All" />
       <Type Name="System.Collections.Generic.Dictionary`2[[osu.Game.Rulesets.Taiko.UI.TaikoMascotAnimationState,osu.Game.Rulesets.Taiko],[osu.Game.Rulesets.Taiko.UI.TaikoMascotAnimation,osu.Game.Rulesets.Taiko]]" Dynamic="Required All" />
       <Type Name="System.Collections.Generic.Dictionary`2[[osu.Game.Scoring.ScoreRank,osu.Game],[osu.Game.Overlays.Profile.Header.Components.MainDetails+ScoreRankInfo,osu.Game]]" Dynamic="Required All" />
+      <Type Name="System.Collections.Generic.Dictionary`2[[osu.Game.Scoring.ScoreRank,osu.Game],[osu.Game.Overlays.Profile.Header.Components.SoloPlayProfileCard+ScoreRankInfo,osu.Game]]" Dynamic="Required All" />
       <Type Name="System.Collections.Generic.Dictionary`2[[osu.Game.Screens.OnlinePlay.Matchmaking.Match.PlayerPanel+InteractionSampleType,osu.Game],[osu.Framework.Audio.Sample.Sample,osu.Framework]]" Dynamic="Required All" />
       <Type Name="System.Collections.Generic.Dictionary`2[[osu.Game.Screens.OnlinePlay.Matchmaking.Match.PlayerPanel+InteractionSampleType,osu.Game],[osu.Framework.Audio.Sample.SampleChannel,osu.Framework]]" Dynamic="Required All" />
       <Type Name="System.Collections.Generic.Dictionary`2[[osu.Game.Skinning.GlobalSkinnableContainers,osu.Game],[osu.Game.Skinning.SkinLayoutInfo,osu.Game]]" Dynamic="Required All" />

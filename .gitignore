@@ -5,6 +5,7 @@
 /*
 !/.gitignore
 !/LICENSE
+!/global.json
 !/*.md
 !/console/
 !/lx/
