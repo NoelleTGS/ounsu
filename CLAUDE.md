@@ -91,7 +91,11 @@ default**; nxlink is only a development log channel. Never design features aroun
        reachable but its Switch 2 command layouts differ from libnx's (Switch 2 servers close the session, 0xF601,
        on any request they don't accept; `set` does the same). A blind layout scan crashed the console: don't repeat
        it. hid doesn't see the tablet as a mouse; `usb:hs:a` doesn't exist (sm blocks on it). Needs the real
-       interface (firmware RE). FEASIBILITY.md 2026-11-14 has the details.
+       interface (firmware RE). FEASIBILITY.md 2026-11-14 has the details. **2026-12-03:** usbtool-ns2 documents
+       the Switch 2 usb:hs layout (FEASIBILITY.md 2026-12-03; no licence: facts only, no code);
+       `probes/usbhs-tablet` proved query, acquire, bind and interrupt reads on hardware, but the tablet sends no pen
+       data until the `02 02` feature report (a control transfer, interface cmd 2, layout unknown). **Parked on that
+       layout; don't guess it on the console.**
     2. Not important to the user yet: HOME menu / sleep / close-from-HOME handling.
   - **Workflow:** `sh console/osu-game/build.sh` (~15 min, ILC) or `LX_SKIP_PUBLISH=1 sh console/osu-game/build.sh`
     (relink, ~70 s). Claude sends builds itself so the log can be read: `nxlink -s -a 192.168.1.177 -p ounsu/ounsu.nro
@@ -209,7 +213,7 @@ are tracked.
 | Path | What |
 |---|---|
 | `console/osu-game` | The osu! app: `Program.cs`, `ConsoleOsuGame`, `Switch2Settings.cs`, `GameplayGcSession.cs`, `HubSelfTest.cs`, `rd.xml`, `build.sh` and `shim/` (island-side C: `lx_input.c`, `lx_audio_out.c`, `lx_gc.c`, `lx_osu.c` (the `hbx*` symbols osu-framework and the reused SDL3 still look for), BASS stubs). |
-| `probes/` | One bring-up probe per step, each a kaiHEN .nro: hello-island, aot-hello, vk-island, gfx-probe, net-probe (hub-probe runs on the PC). |
+| `probes/` | One bring-up probe per step, each a kaiHEN .nro: hello-island, aot-hello, vk-island, gfx-probe, net-probe, usbhs-tablet (hub-probe runs on the PC). |
 | `src/osu-framework`, `src/osu`, `src/mysoundlib` | Patched checkouts, copied **with their uncommitted changes** (git working trees; `patches/*.diff` snapshot them via `tools/export-patches.sh`). Build outputs (bin/obj) weren't copied. |
 | `src/native/{SDL,ffmpeg,veldrid-spirv,realm-dotnet,openssl,sqlite-dl}` | Native sources (patches in `patches/`), built as **musl** static libraries by `tools/build-native.sh` into `build-lx/`. `src/veldrid-src` is an unused leftover copy. |
 | `patches/` | Diff + base commit + notes per external checkout (SDL and ffmpeg unmodified, osu, osu-framework, openssl, realm-dotnet, mysoundlib, veldrid-spirv), `sqlite.md`, and the musl toolchain recipe + syscall-hook patch (`musl.md`). |

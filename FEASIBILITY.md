@@ -421,3 +421,63 @@ Tablet: Wacom CTL-671 (056a:0301) with a custom high-polling-rate firmware. Open
   /api/v2/notifications` answered HTTP 500 `{"error":null}` on every attempt (it worked under HBLauncher), so the
   notification websocket kept retrying with upstream's backoff. Nothing in this update changes that request; the user
   saw no visible effect. Watch it on the next runs.
+
+## 2026-12-03: USB drawing tablet, second look (usbtool-ns2's usb:hs layout)
+
+- **Source.** [usbtool-ns2](https://github.com/ignotusbucius/usbtool-ns2) (5.4.0, a microSD <-> USB drive file
+  manager) has a working Switch 2 `usb:hs` client, `usbfs2rw/source/usbhs2.c`, tested on a retail console with
+  hot-plug. Its README says it has **no open-source licence yet**: read it, don't copy code; the command ids and layouts
+  below are facts we use in our own code.
+- **Why our 2026-11-14 probes got 0xF601:** the first request is not libnx's BindClientProcess. On a domain session,
+  **root cmd 0 OpenClientSession** takes raw 0x28 bytes = a 0x20-byte filter + u64 0, copies `CUR_PROCESS_HANDLE`, and
+  returns one domain object. Filter: `{u8 present, u8 pad, u16 value}` for idVendor, idProduct, bcdDevice min/max
+  (0x00-0x0f), then `{u8 present, u8 value}` for device class/sub/proto and interface class/sub/proto (0x10-0x1b),
+  4 zero bytes. Our scan never tried a 0x28-byte raw block with a handle.
+- **The rest:** client cmd 0 state-change event (fires when an interface is assigned to the session), cmd 1
+  QueryAvailableInterface (Out|HipcPointer|FixedSize 0x128 profile: +0 id, +0x18 device descriptor, +0x2a interface
+  descriptor, +0x36 30 x {present, 7-byte endpoint descriptor}), cmd 2 AcquireInterface (u32 id, out object);
+  interface cmd 4 OpenEndpoint ({u8 addr, 3 x 0, u32 maxUrb}, out object), cmd 2 = control transfer (layout not
+  given, never used there); endpoint cmd 0 BindBuffer ({u32 size, u32 0x1000, u64 data addr} + copy handle of a
+  separate Perm_Rw transfer-memory report page), cmd 1 completion event, cmd 2 BatchBufferAsync ({u32 offset, u32 0},
+  In|HipcPointer u32 sizes[] = one per URB, out u32 transfer id; completion = a 0x18-byte slot in the report page,
+  word 0 = id, +4 result, +0x10 bytes), cmd 3 cancel (u32 id).
+- **Hazards they found:** a second BindBuffer on one endpoint object aborts the usb sysmodule if it fails; the
+  interface released last can't be re-acquired until the device is replugged; attach attempts at least 1 s apart.
+  Closing the client session re-enumerates the device.
+- **Open for the tablet:** (1) does usb:hs offer a HID device at all, or does hid keep it (it showed up as a mouse
+  in November)? usbtool-ns2 deliberately never uses a filter that could match HID (class 3), without saying why.
+  (2) The CTL-671 needs the feature report `02 02` (SET_REPORT, a control transfer) before it sends Wacom reports;
+  interface cmd 2's layout is unknown, and guessing it is a blind scan (don't). (3) Only bulk endpoints are tested;
+  the tablet's are interrupt IN.
+- **Probe `probes/usbhs-query`** (now `probes/usbhs-tablet`, which adds step 2) answers (1) without acquiring anything: sm -> domain -> OpenClientSession with a
+  VID:PID filter (056a:0301 only) -> state event -> QueryAvailableInterface (repeatable on A) -> close. A before each
+  IPC step, log in nxlink and `sdmc:/usbhs-query.log` (now `usbhs-tablet.log`).
+- **Run usbhs-query-1 (2026-12-03): the tablet is offered.** sm session (pointer buffer 0x1000), domain conversion,
+  OpenClientSession with the VID:PID filter: all rc 0 (the 0x28-byte layout was what the November probes lacked). The
+  state event was already signalled; QueryAvailableInterface returned profile id 152 for 056a:0301: device class
+  00/00/00, bcdUSB 0200, speed byte 1; **interface 0 only, class 03/01/02 (HID boot mouse)**, one endpoint **0x81
+  interrupt IN, mps 16, interval 1**. Clean close, no crash. Whether AcquireInterface takes the device from hid, and
+  whether the interrupt endpoint works with BindBuffer/BatchBufferAsync, is step 2. In boot-mouse mode the reports are
+  probably relative mouse reports; Wacom pen reports still need the `02 02` feature report (control transfer).
+- **Run usbhs-tablet-1 (2026-12-03, step 2): acquiring and reading work.** Same profile (new id 156: the id changes per
+  attachment). AcquireInterface, OpenEndpoint 0x81 (maxUrb 4), heap data page + report page (both type 5 heap,
+  attr 0, RW), tmemCreateFromMemory, BindBuffer {0x1000, 0x1000, data}, completion event: all rc 0. Reads of 16 bytes
+  through BatchBufferAsync completed: **7 reports in 30 s, all `c0 00 00 00 00 00 00 00 00 00` (10 bytes)**, about one
+  every 5 s, none when the pen moved. Teardown: cancel of the outstanding read rc 0, its slot came back with result
+  0x1525 (= cancelled, presumably); tmemClose rc 0; clean exit, no crash. So `usb:hs` hands a HID device to homebrew
+  and interrupt IN works, but in its default mode the tablet sends no pen data on this interface (matches hid seeing a
+  mouse that never moves). Next blocker: the `02 02` feature report, i.e. interface cmd 2 (control transfer), whose
+  layout is still unknown.
+- **Confirmed by the user:** during those 30 s the pen was moved, lifted and put down repeatedly; nothing but the
+  idle report came. Default mode gives no pen data. libounce's usbhs (2026-12-03) is still libnx's Switch 1 wrapper
+  (`usbHsIfCtrlXfer` = Switch 1 cmd ids 5/6/7), so it doesn't give the Switch 2 control-transfer layout either.
+  **Status: parked on interface cmd 2's layout** (ask usbtool-ns2's author, other Switch 2 homebrew, or usb sysmodule
+  RE). Everything up to reading reports is proven, so once `02 02` can be sent, the rest is decoding Intuos reports
+  (id 0x02, X/Y u16 at 2/4, pressure u16 at 6) and a host-side input path like lx_input.
+- **From the Discord (2026-11-27, unverified):** sm skips the access-control (SAC) check for FS (PID 1), which is why
+  kaiHEN's sm proxy (it forwards GetServiceHandle over FS's session) gets us `usb:hs` though the game's NPDM doesn't
+  list it. The Switch 2 usb sysmodule (`usb.gen2`) allows **6 sessions** on `usb:hs`; when stock sysmodules hold all of
+  them, sm's GetServiceHandle **blocks** until one frees, and every object opened without a domain costs its own
+  session. Our two runs fit that: one session, converted to a domain at once, every object a domain subservice.
+  Rules for the game: exactly one `usb:hs` session per process, domain form, never cloned, never a new session per
+  retry (November's blind scan opened a fresh one per try).
