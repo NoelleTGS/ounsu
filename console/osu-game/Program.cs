@@ -319,6 +319,7 @@ public partial class ConsoleOsuGame : OsuGame
         {
             switch2Config = new Switch2Config(Storage);
             switch2Config.Apply();
+            switch2Config.TrackUIScale(LocalConfig.GetBindable<float>(osu.Game.Configuration.OsuSetting.UIScale));
             importAuto = switch2Config.GetBindable<bool>(Switch2Setting.ImportAutoCheck);
             importInterval = switch2Config.GetBindable<int>(Switch2Setting.ImportCheckInterval);
             Program.Log("switch2 settings: loaded");
@@ -342,10 +343,18 @@ public partial class ConsoleOsuGame : OsuGame
     // tasks, and it is shared with every DelayedLoadWrapper in the game. Opening the dashboard with a long friends
     // list (one wrapper per panel) while importTick repeated there crashed the game, 2026-11-11.
     private double nextImportTick;
+    private double nextConsoleModeCheck;
 
     protected override void Update()
     {
         base.Update();
+
+        // Docked or handheld: the UI scale per console mode (Switch2Config.TrackUIScale).
+        if (Clock.CurrentTime >= nextConsoleModeCheck)
+        {
+            nextConsoleModeCheck = Clock.CurrentTime + 250;
+            switch2Config?.UpdateConsoleMode();
+        }
 
         if (IsLoaded && Clock.CurrentTime >= nextImportTick && nextImportTick > 0)
         {

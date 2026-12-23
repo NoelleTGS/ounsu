@@ -44,6 +44,9 @@ public enum Switch2Setting
     HandheldResolution,
     DockedResolution,
     FrameRate,
+    SeparateUIScale,
+    UIScaleHandheld,
+    UIScaleDocked,
 }
 
 public partial class Switch2Config : IniConfigManager<Switch2Setting>
@@ -108,6 +111,11 @@ public partial class Switch2Config : IniConfigManager<Switch2Setting>
         SetDefault(Switch2Setting.HandheldResolution, HANDHELD_RESOLUTION[0]);
         SetDefault(Switch2Setting.DockedResolution, DOCKED_RESOLUTION[0]);
         SetDefault(Switch2Setting.FrameRate, FRAME_RATE[0]);
+
+        // osu!'s UI scale per console mode (TrackUIScale); 0 = not set in that mode yet.
+        SetDefault(Switch2Setting.SeparateUIScale, true);
+        SetDefault(Switch2Setting.UIScaleHandheld, 0f);
+        SetDefault(Switch2Setting.UIScaleDocked, 0f);
 
         // The audio queue and the diagnostics keep their lx-env lines, which are the defaults here.
         SetDefault(Switch2Setting.AudioPeriod, envInt("LX_AUDIO_PERIOD", 128, 16, 1024), 16, 1024);
@@ -217,6 +225,70 @@ public partial class Switch2Config : IniConfigManager<Switch2Setting>
 
     private IBindable[]? applied;
 
+    private Bindable<float>? uiScale, uiScaleHandheld, uiScaleDocked;
+    private Bindable<bool>? separateUIScale;
+    private bool docked;
+
+    private Bindable<float> uiScaleSlot => docked ? uiScaleDocked! : uiScaleHandheld!;
+
+    /// <summary>
+    /// Makes osu!'s own UI scale setting (Graphics > Layout) remember one value per console mode: whatever it is set to
+    /// is kept for the mode the console is in, and docking or undocking (<see cref="UpdateConsoleMode"/>) brings back
+    /// the other mode's value. A mode whose value was never set takes the current one.
+    /// </summary>
+    public void TrackUIScale(Bindable<float> scale)
+    {
+        uiScale = scale;
+        uiScaleHandheld = GetBindable<float>(Switch2Setting.UIScaleHandheld);
+        uiScaleDocked = GetBindable<float>(Switch2Setting.UIScaleDocked);
+        separateUIScale = GetBindable<bool>(Switch2Setting.SeparateUIScale);
+
+        uiScale.ValueChanged += e =>
+        {
+            if (separateUIScale.Value)
+                uiScaleSlot.Value = e.NewValue;
+        };
+
+        // Turned on: the current value becomes this mode's; the other mode keeps what it had.
+        separateUIScale.ValueChanged += e =>
+        {
+            if (e.NewValue)
+                uiScaleSlot.Value = uiScale.Value;
+        };
+
+        docked = Switch2Native.Docked();
+        loadUIScale();
+    }
+
+    /// <summary>Called a few times a second: switches the UI scale when the console is docked or undocked.</summary>
+    public void UpdateConsoleMode()
+    {
+        if (uiScale == null)
+            return;
+
+        bool now = Switch2Native.Docked();
+        if (now == docked)
+            return;
+
+        docked = now;
+        loadUIScale();
+    }
+
+    private void loadUIScale()
+    {
+        if (uiScale == null || separateUIScale?.Value != true)
+            return;
+
+        var slot = uiScaleSlot;
+
+        if (slot.Value > 0)
+            uiScale.Value = slot.Value;
+        else
+            slot.Value = uiScale.Value;
+
+        Program.Log($"switch2 settings: {(docked ? "docked" : "handheld")}, UI scale {uiScale.Value.ToString(CultureInfo.InvariantCulture)}");
+    }
+
     private static int pick(string[] names, int[] values, string? name) => values[Math.Max(0, Array.IndexOf(names, name))];
 
     private static void setDisplay(string? handheld, string? docked, string? frameRate) =>
@@ -307,6 +379,17 @@ internal static partial class Switch2Native
         int r = ounsu_display_set(handheldHeight, dockedHeight, fps);
         Program.Log($"switch2 settings: display handheld {handheldHeight}, docked {dockedHeight}, {fps} fps: {r}");
     }
+
+    [LibraryImport("ounsu", EntryPoint = "ounsu_display")]
+    private static unsafe partial void ounsu_display(uint* out5);
+
+    /// <summary>Whether the console is on a TV now (shim/lx_osu.c: width, height, docked, frame rate, serial).</summary>
+    public static unsafe bool Docked()
+    {
+        uint* d = stackalloc uint[5];
+        ounsu_display(d);
+        return d[2] != 0;
+    }
 #else
     public static void SetGyro(int button, float speedX, float speedY, bool invertX, bool invertY) =>
         Program.Log($"switch2 settings: gyro button {button}, speed {speedX} / {speedY}, invert {invertX} / {invertY}");
@@ -325,6 +408,9 @@ internal static partial class Switch2Native
 
     public static void SetDisplay(int handheldHeight, int dockedHeight, int fps) =>
         Program.Log($"switch2 settings: display handheld {handheldHeight}, docked {dockedHeight}, {fps} fps");
+
+    // OUNSU_DOCKED=1 pretends to be docked, to try the per-mode UI scale on the desktop build.
+    public static bool Docked() => Environment.GetEnvironmentVariable("OUNSU_DOCKED") == "1";
 #endif
 }
 
@@ -389,6 +475,15 @@ public partial class Switch2Section : SettingsSection
                 })
                 {
                     Keywords = new[] { "fps", "120", "hz", "refresh", "vrr", "framerate" },
+                },
+                new SettingsItemV2(new FormCheckBox
+                {
+                    Caption = "Separate UI scale for handheld and docked",
+                    HintText = "The UI scale setting (Graphics > Layout) remembers its value for each console mode: set it once handheld and once on the TV.",
+                    Current = config.GetBindable<bool>(Switch2Setting.SeparateUIScale),
+                })
+                {
+                    Keywords = new[] { "ui", "scale", "size", "zoom", "docked", "handheld", "tv" },
                 },
             };
         }
