@@ -614,6 +614,24 @@ static void hide_from_keyboard(uint64_t now) {
     input.gyro_sensors = sensors;
 }
 
+/* ---- USB drawing tablet -------------------------------------------------------------------------------------------
+ * OpenTabletDriver, inside osu-framework, reads it straight from the host (OunsuDeviceHub), so it doesn't go through SDL
+ * events. The cursor kept here follows the pen, so that the stick goes on from there. */
+
+static volatile float pen_x, pen_y;
+static volatile bool pen_moved;
+
+/* The console's software keyboard is in the way: the pen should do nothing. */
+int ounsu_keyboard_covers(void) {
+    return keyboard_open || keyboard_closed_at;
+}
+
+void ounsu_tablet_cursor(float x, float y) {
+    pen_x = x;
+    pen_y = y;
+    pen_moved = true;
+}
+
 /* ---- the pump -------------------------------------------------------------------------------------------------- */
 
 void __wrap_SDL_PumpEvents(void) {
@@ -666,6 +684,11 @@ void __wrap_SDL_PumpEvents(void) {
     }
 
     hide_from_keyboard(now);
+    if (pen_moved) {
+        pen_moved = false;
+        cursor_x = clampf(pen_x, 0.0f, (float)(width - 1));
+        cursor_y = clampf(pen_y, 0.0f, (float)(height - 1));
+    }
     touch(window, width, height);
     mice(window, width, height, now);
     pad(window, width, height, dt);

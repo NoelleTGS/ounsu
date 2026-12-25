@@ -576,3 +576,162 @@ Tablet: Wacom CTL-671 (056a:0301) with a custom high-polling-rate firmware. Open
 - **Hardware run kbd1 (docked, controller):** song select search, reopening with the text kept, cancel, the skin rename box
   and the settings search work; dropdowns don't open it; clean exit. Not tested: handheld and touch, number pad,
   password and chat boxes.
+
+## 2026-12-24: USB tablet, third look — firmware dump decompression fixed, usb:hs symbols found
+
+- **The earlier "compression is non-standard" conclusion was wrong: the dump was truncated.** Every `exefs/main` NSO in
+  the first dump was cut short by 31 bytes (e.g. `0400000000000006/exefs/main` was 714741 bytes, correct is 714772 =
+  0xae814, exactly `data_off 0x870fd + data_csize 0x27717`). A re-dump over `ns2-fwftp`
+  (`ftp://192.168.1.177:1337/<id>/exefs/main`) decompresses cleanly: segments are plain **LZ4** (flag bit 7 ZBIC is
+  clear), and all three segments match their header SHA-256 hashes. The NSO header layout was right all along: segments
+  at `0x10+i*0x10` (file_off/mem_off/dec_size), module name off@0x1C size@0x2C, bss@0x3C, build_id@0x40..0x5F,
+  compressed sizes@0x60/0x64/0x68, hashes@0xA0/0xC0/0xE0. mem_offs: text 0x0, rodata 0xb6000, data 0xe7000.
+  Decompressed `usb.gen2` segments saved at `~/switch2hax/fw-usbgen2/{text,rodata,data}.bin` (+ `usbgen2.nso`);
+  disassembly `/tmp/usbgen2/text.asm` (aarch64 objdump, addresses == text offsets).
+- **Symbols (demangled from rodata):** the usb:hs interface object is `nn::usb::hs::server::InterfaceSession`. The
+  control-transfer command reaches `nn::usb::hs::driver::Interface::CtrlXferAsync(UsbCtrlRequest, u64, u64)` — the two
+  u64 are almost certainly the data buffer (address) and length. Result comes back via
+  `Interface::GetXferReport(nn::sf::Out<XferReport>)`. `UsbCtrlRequest` (typeinfo name @rodata 0x3e04) is the standard
+  8-byte USB setup packet (`bmRequestType` u8@0, `bRequest` u8@1, `wValue` u16@2, `wIndex` u16@4, `wLength` u16@6);
+  `XferReport` (@rodata 0x9dd2) is the transfer result.
+- **So the `02 02` SET_REPORT is:** `bmRequestType=0x21`, `bRequest=0x09`, `wValue=0x0302` (report type 3=feature,
+  id 2), `wIndex=0`, `wLength=2`, data `02 02`. Still to pin down: the exact CMIF byte packing of interface **cmd 2**
+  (how the 8-byte `UsbCtrlRequest` + the data buffer are laid out in the request), and the `XferReport` struct — i.e.
+  read the `InterfaceSession` cmd 2 handler in `text.asm` (cmd 4 OpenEndpoint, `{u8 addr, 3 pad, u32 maxUrb}`, is the
+  known sibling to anchor the dispatch table). To resume: `objdump -D -b binary -m aarch64 --start-address=…` on
+  `text.bin`; ADRP targets in the disasm are relative to text 0x0 (rodata at 0xb6000, data at 0xe7000).
+- **The full driver-level `Interface` method set** (each maps to an interface-object CMIF command), demangled from the
+  `GetConfigedInterface`/`GetAttachedInterface` coroutine template names in rodata:
+  `CancelTransfer`, `GetXferReport(nn::sf::Out<XferReport>)`, `OpenEndpoint` (on `EndpointSession`),
+  `GetProfile(nn::sf::Out<InterfaceProfile>)`, `GetProfileForAltSetting(Out<InterfaceProfile>, u8)`, `ResetDevice`,
+  **`CtrlXferAsync(UsbCtrlRequest, u64, u64)`** (the control transfer = cmd 2; the two u64 are the data buffer
+  address + length, cf. `Device::CtrlXferAsync(Interface&, UsbCtrlRequest, DmaBuffer)`), `GetCurrentFrameId(Out<u32>)`,
+  `GetConfigDescriptor(u8, OutBuffer, Out<u32>)`, `Ignore`. So cmd 2's input is the 8-byte `UsbCtrlRequest` setup
+  packet plus a data buffer; the transfer is async and its result comes back through the separate `GetXferReport`
+  command. The server-side dispatch is a hash map (`nn::sf::cmif` → `Dictionary<cmd_id, CommandHandler{method,
+  CommandArg[]}>`), so a flat `{cmd_id, handler}` pointer table does not exist — the byte layout lives in the
+  `CommandArg[]` metadata, not in the handler. Finding the exact `CommandArg[]` for cmd 2 (raw-8-byte setup packet +
+  a HipcPointer data buffer is the strong guess) is the remaining step.
+- **cmd 2 conclusion (high confidence, not yet 100%):** interface cmd 2 = the control transfer, and its request is the
+  **8-byte `UsbCtrlRequest` setup packet as raw data + one `In|HipcPointer` data buffer** (descriptor X = `In(1)|Pointer(8)`).
+  The `wLength` field inside the setup packet is the actual transfer length; the buffer's address+size are the two
+  `u64` args to `CtrlXferAsync`. So the probe sends, for `02 02`: raw `{0x21, 0x09, 0x02, 0x03, 0x00, 0x00, 0x02, 0x00}`
+  (bmRequestType 0x21, bRequest 0x09 SET_REPORT, wValue 0x0302 feature-report id 2, wIndex 0, wLength 2, little-endian
+  u16s) plus a 2-byte `In|HipcPointer` buffer `02 02`, and reads the result back via the separate `GetXferReport`
+  command. The disasm confirms the buffer descriptor types (A/B/X/C) at text 0x6d960. To get to 100%: find the
+  `InterfaceSession` `CommandArg[]` blob for cmd 2 (the raw-8 + X-buffer layout), or just test this one informed
+  request on the console (a single shaped request, not a blind scan).
+
+## 2026-12-24: USB tablet, control-transfer layout read from usb.gen2 (probes/usbhs-control, not run yet)
+
+- **Corrects the "cmd 2 conclusion" above: there is no pointer buffer.** The code cited for it (text 0x6d960) is not IPC
+  code; it walks xHCI extended capabilities. The "server dispatch is a hash map" note is wrong too: the
+  `IInterfaceSession` dispatcher is a plain switch at 0x6ef70 (jump table 0xbec20, command metadata from 0xbee2c).
+- **Method: RTTI.** Type info -> vtable 0xeb980 (`IInterfaceSession` object); each method's async job has its name in its
+  own RTTI. Interface command ids: 0 event, **1 control-transfer completion event**, **2 CtrlXferAsync**,
+  **3 GetXferReport**, 4 OpenEndpoint, 5 ResetDevice, 6 GetProfile, 7 GetProfileForAltSetting (u8), 8 Ignore,
+  9 GetCurrentFrameId, 10 CancelTransfer, 11 GetConfigDescriptor (u8 + out buffer).
+- **cmd 2 = raw 0x18 bytes: `{8-byte setup packet, u64 buffer address, u64}`**, no buffers, no handles (0x72450). The
+  address is in the client's address space and must be page-aligned, else 0xcf25; the last u64 is never read. The server
+  maps `wLength` rounded up to 0x1000 (nothing if 0) with the same call BindBuffer uses for its data page (0x75940,
+  0x7b2c0), so a heap page works. Class requests are not filtered; standard ones are (GET_DESCRIPTOR device/config and
+  SET_ADDRESS, among others: 0x1125). One transfer at a time per interface, else 0x57d25.
+- **cmd 3 = out raw 0x18: `{u32 id, u32 result, u64 buffer address, u64 bytes transferred}`** (0x75f00, filled at
+  0x51570/0x53950, before the cmd 1 event is signalled). 0x57d25 while there is none.
+- **Probe `probes/usbhs-control`:** the proven path, then cmd 1, a harmless control read (HID report descriptor,
+  `81 06 00 22 ..`), then SET_REPORT `21 09 02 03 00 00 02 00` + `02 02`, then interrupt reads with the pen reports
+  decoded, ending in a VERDICT line. Built, **not tested on hardware yet**.
+- **Run usbhs-control-2 (2026-12-24): it works, the tablet sends pen data.** (Run 1 was stopped at the first prompt.)
+  cmd 1 rc 0; control read of the HID report descriptor: result 0, 228 bytes, report's buffer address = ours;
+  SET_REPORT `02 02`: result 0, 2 bytes transferred. Then **15482 reports in 30 s, 15300 with pen data** (10 bytes, id
+  02, OpenTabletDriver's Intuos layout), peaking at 4982 in 5 s = **about 1000 Hz with one read outstanding at a time**.
+  Clean teardown, no crash. **Not shown by this run:** pressure and pen buttons. The probe logs only the first 400
+  differing reports, and all of those were hover (pressure 0, no buttons).
+- **Next:** a host-side tablet input path in `lx/host` (like lx_input.c) feeding osu!, with hot-plug and the
+  one-session rules of 2026-12-03.
+
+## 2026-12-24: USB tablet in the game (ABI 11)
+
+- **Host:** `lx/host/lx_tablet.c`, one blocking thread: usbhs-control's sequence, then reads into a 512-sample queue. Waits
+  for the client's device event to attach again after a replug; an interface id is used once. While reading, an unplug is
+  noticed by a failed read, or by interface cmd 9 (GetCurrentFrameId) after 2 s of silence or a device event. cmd 9 is
+  read from the firmware but untested, so it is tried once right after attaching and ignored if it fails there.
+- **Game:** `OunsuTabletHandler` in osu-framework replaces OpenTabletDriverHandler on the console (it empties the queue in
+  `CollectPendingInputs`) and implements `ITabletHandler`, so osu!'s own Tablet settings (area, rotation, output area,
+  tap threshold, on/off) apply and are saved in input.json. Switching it off gives the tablet back to the system.
+- **To test:** aim, tap pressure, pen buttons, the Tablet settings, unplug/replug, off/on in the settings, exit to hbmenu.
+- **Run tablet-game-1 (2026-12-25, 15 minutes): works; the user says it felt great to use.** Found and in pen mode at
+  launch without any input; about 134000 reports; cmd 9 works on hardware. Three disconnects, each picked up again without
+  a restart (the user unplugged it to test this; the third one wasn't confirmed separately). An unplug shows as read
+  result 0x32925 while cmd 9 still succeeds. Clean exit to hbmenu, no thread paused.
+- **Not tested:** tapping (pressure): the user's tablet runs a custom firmware that gives up pen tap for a higher polling
+  rate, so its pressure is always 0; it needs a stock CTL-671. The area settings work (user). Still
+  open: switching the tablet off and on in the settings. Pen buttons don't matter for osu! (user): don't ask for a test.
+- **Known limit:** after a failed read the interface is given up, so a mere USB glitch would need a replug.
+
+## 2026-12-25: report rates through usb:hs, tablet and keyboard (probes/usbhs-rate)
+
+20 s each, one read outstanding, timestamps in memory, arrival time as seen by the program.
+
+- **CTL-671 with the user's firmware: 999.6 reports/s** (17535 reports, no pause; interval median 1000 us, 1-99 %
+  939-1059 us, max 5003 us once). 17533 of 17534 had a new X/Y. Doesn't show whether the sensor itself scans that often.
+- **Wooting 80HE (31e3:1402): usb:hs hands over a keyboard too**, all rc 0, clean teardown. The filter's interface class
+  fields work: VID:PID + 03/01/01 picked interface 1 (endpoint 0x82, mps 28). The profile's byte at 0x33 is 1 for
+  every device, bulk 512 and 1024 ones included (usb-list-1), so it is not the speed. The bus speed here is therefore
+  unknown: on a PC this keyboard runs at 480 Mbit/s, where interval 1 means 125 us.
+- It only reports on a change: 2171 while mashing, all different. **1302 of 1956 intervals were under 7 ms**, the
+  shortest 534 us; hid's 125 samples/s (8 ms) can't show those apart. So usb:hs does get around hid's limit.
+- **For the game:** its reports are 28 bytes (a key bitmap, NKRO), not the 8-byte boot layout, so a reader has to parse
+  the report descriptor or ask for the boot protocol (SET_PROTOCOL, 6 keys). A filter on class 03/01/01 without a
+  VID:PID, which "any keyboard" would need, is untested.
+- **hid does not take the keyboard back** after the clean teardown: the user had to replug it before it worked again.
+  A reader in the game needs a fix for that first, or every exit leaves the keyboard dead in hbmenu.
+- **ResetDevice (interface cmd 5, no arguments) sent right before closing the interface: rc 0, no crash, but it doesn't
+  help** (usbhs-rate-3; in the game's next run hid had no keyboard, and it wasn't replugged). Next: usbhs-rate now lets
+  go step by step and logs what hid and usb:hs see after each step.
+- **Exit crash, once, unexplained:** the tablet build (2026.1225.0) crashed the game, not the console, while closing in
+  a run without nxlink. Not reproduced: exit-crash-1 closed cleanly with the same build. The card's
+  `/switch/ounsu/lx-last.log` has the log of the last run: copy it before starting the game again.
+- **Letting go step by step (usbhs-rate-4, no reset, freshly plugged-in keyboard):** closing the interface: hid still has
+  no keyboard, and usb:hs offers the interface again under the same id. Closing the client session: hid reports the
+  keyboard connected, then not connected again within the same 3 s. Closing usb:hs changes nothing. A replug brings it
+  back. So hid does get it back for a moment and then loses it; why is open. Not run yet: the same with ResetDevice first.
+- The user saw the keyboard's lights come on for a split second in run 4's blip and go off again: the keyboard itself is
+  shut off, not just ignored by hid.
+- **Fix found (usbhs-rate-5): ResetDevice, then wait before letting go.** With the interface still held for 3 s after the
+  reset, usb:hs enumerated the keyboard again (id 797 -> 802, device event signalled); interface closed, 3 s, client
+  session closed: hid reports the keyboard connected and it stays so, no replug. usbhs-rate-3 sent the same reset but
+  closed everything at once, and failed. One run so far; how much of the waiting is needed isn't known (waiting for the
+  device event and a new id is the obvious condition).
+
+## 2026-12-25: detecting any tablet
+
+- The game only looks for 056a:0301, so other tablets can't be found. osu-framework already contains OpenTabletDriver's
+  definitions (363 tablets, 264 VID:PID pairs, 16 vendors) and its detection works on an `IDeviceHub` / `IDeviceEndpoint`
+  pair, which can be implemented on top of the host's usb:hs code: then detection, start-up reports and parsing are OTD's.
+- **usb:obsv** (usb.gen2, 3 sessions, 5 system programs may use it) lists interfaces without acquiring them: root cmd 0 ->
+  IHostObserverSession; cmd 0 event (copy handle), cmd 1 GetInterfaceCount (raw 0x1c filter -> u32), cmd 2
+  GetInterfaceProfile (raw 0x1c filter, buffer attr 0x22 = Out|HipcAutoSelect, 0x128 each -> u32 count). Same profile and
+  same filter code (0x54480) as usb:hs; an all-zero filter matches everything. Read from the code; **works on
+  hardware** (usb-list-1: 15 interfaces, the dock, Bluetooth and the CTL-671's two among them; no crash).
+- **The user's tablets as usb:obsv lists them** (named by `tools/match-tablets.py`; the user confirmed the CTH-670):
+  056a:0301 CTL-671; 056a:00df CTH-670; 056a:0374 CTL-4100 (one interface, 192-byte reports over mps 64, no start-up
+  report); 056a:030e CTL-480 (three interfaces); 28bd:0930 XP-Pen Deco Fun XS (three interfaces, start-up output report
+  `02 b0 04` through interrupt OUT endpoint 0x03).
+- **In the game (built, not run yet):** `lx/host/lx_tablet.c` now takes all HID interfaces of the first device whose
+  VID:PID OpenTabletDriver knows and offers descriptors, feature/output reports, strings and input reports;
+  `OunsuDeviceHub` in osu-framework presents them to OpenTabletDriver, and osu!'s own OpenTabletDriverHandler is back in
+  place of the CTL-671-only one. Presence is checked with usb:obsv instead of cmd 9. A device is given back with
+  ResetDevice + waiting for its new id. New on hardware: several interfaces at once, reports over several packets,
+  interrupt OUT, resetting a tablet. String descriptors aren't refused by the sysmodule (only device and configuration
+  descriptors are: 0x72610), but none of these tablets needs one.
+- **usb:obsv always writes 0 as the interface id** (0x7fb1c), so it can't tell devices apart (tablets-game-1/2: every
+  tablet after the first one was ignored). The u32 at +0x10 can: a serial number per enumeration (0x4f9a0), the same for
+  a device's interfaces and in both services. Opening a client session for a device enumerates it again, and so does
+  closing it: +1 each (tablets-game-3 compared with the number from before and dropped the tablet in a loop).
+- **Run tablets-game-4 (2026-12-25): all five tablets detected by name, swapped while the game ran**, each with pen
+  reports: CTL-671, CTL-480 (3442 reports; three interfaces), CTL-4100 (13590; 192-byte reports over 64-byte packets),
+  CTH-670 (2848), XP-Pen Deco Fun XS (3366; start-up report through interrupt OUT accepted). Switching the tablet off
+  and on in the settings works: ResetDevice, enumerated again after 300 ms, opened again. Clean exit, tablet given back.
+  The user: aim as expected on all of them, and tapping clicks on the four with normal firmware (the CTL-671's has no
+  pen tap).

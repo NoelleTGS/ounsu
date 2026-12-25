@@ -14,7 +14,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define LX_ABI_VERSION 10
+#define LX_ABI_VERSION 11
 
 /* Private syscall numbers (above Linux's range), used by the island runtime only. */
 #define LX_SYS_UNMAPSELF 0x10000 /* (base, size): unmap the calling thread's stack and end the thread */
@@ -51,6 +51,23 @@ struct lx_input {
         uint32_t buttons;                               /* HidMouseButton of the newest sample (L/ZL or R/ZR: left) */
     } joymouse[2];
     uint32_t kb_connected;                              /* version 10: a keyboard is connected */
+};
+
+/* A USB drawing tablet's HID interfaces (lx/host/lx_tablet.c). */
+#define LX_TABLET_IFACES 4
+struct lx_tablet_iface {
+    uint32_t generation; /* changes with every device that is opened */
+    uint16_t vid, pid;
+    uint32_t number;     /* bInterfaceNumber */
+    uint32_t descriptor_size;
+    uint8_t descriptor[2048]; /* the HID report descriptor */
+};
+enum {
+    LX_TABLET_START,       /* read input reports of up to `size` bytes; no data */
+    LX_TABLET_WRITE,       /* output report; the first byte of a report is its id, 0 if the device has none */
+    LX_TABLET_SET_FEATURE,
+    LX_TABLET_GET_FEATURE, /* data[0]: the id */
+    LX_TABLET_STRING,      /* data[0]: the index; returns UTF-16 */
 };
 
 /* What the software keyboard should ask for (lx/host/lx_keyboard.c). Strings are UTF-8 and may be NULL. */
@@ -135,6 +152,15 @@ struct lx_host {
     /* Version 10. The console's software keyboard. Blocks the calling thread until the user is done; the program's
        other threads keep running. 1: accepted, the text is in out (UTF-8); 0: cancelled; < 0: a Linux error. */
     int (*keyboard_show)(const struct lx_keyboard *req, char *out, uint32_t out_size);
+
+    /* Version 11. USB drawing tablets, on a thread of the host's. tablet_watch: take the first device from the system that
+       has one of these vendor << 16 | product ids; none gives it back. tablet_interfaces: those of the open device, 0
+       if there is none. tablet_request: LX_TABLET_*, blocking; bytes transferred or -1. tablet_read: the report after
+       *position (starts at 0); its length, 0 after timeout_ms, -1 when the device is gone. */
+    void (*tablet_watch)(const uint32_t *ids, int count);
+    int (*tablet_interfaces)(struct lx_tablet_iface *out, int max);
+    int (*tablet_request)(uint32_t generation, int index, int op, uint8_t *data, int size, int max);
+    int (*tablet_read)(uint32_t generation, int index, uint32_t *position, uint8_t *out, int max, int timeout_ms);
 };
 
 /* Exported by the island. Runs the program on the given main stack and returns its exit status when the program

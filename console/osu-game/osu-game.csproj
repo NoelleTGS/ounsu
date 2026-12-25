@@ -66,6 +66,10 @@
     <!-- Converters named in [JsonConverter(typeof(StringEnumConverter))] are created by reflection; trimmed, their
          constructors vanished: every score save ("Score import failed!") and .osr import failed. -->
     <TrimmerRootAssembly Include="Newtonsoft.Json" />
+    <!-- Tablets: the definitions are deserialised and the report parsers created by name. Not OpenTabletDriver itself:
+         rooted, it keeps HidSharp's macOS and glibc imports, which don't link. -->
+    <TrimmerRootAssembly Include="OpenTabletDriver.Plugin" />
+    <TrimmerRootAssembly Include="OpenTabletDriver.Configurations" />
     <!-- Veldrid's structs (ResourceLayoutDescription, VertexElementDescription, ...) are serialised into the shader cache
          by Newtonsoft; trimmed, their fields had no metadata and were written as "{}", and loading those zeroed
          layouts crashed the GPU driver (2026-11-08). The framework now also rejects such entries under OUNSU. -->

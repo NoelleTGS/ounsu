@@ -102,6 +102,13 @@ void lx_cpu_boost_set(uint32_t mode);
 void lx_cpu_tick(void);
 void lx_cpu_shutdown(void);
 
+/* lx_tablet.c */
+void lx_tablet_watch(const uint32_t *ids, int count);
+int lx_tablet_interfaces(struct lx_tablet_iface *out, int max);
+int lx_tablet_request(uint32_t generation, int index, int op, uint8_t *data, int size, int max);
+int lx_tablet_read(uint32_t generation, int index, uint32_t *position, uint8_t *out, int max, int timeout_ms);
+void lx_tablet_shutdown(void);
+
 /* lx_keyboard.c */
 int lx_keyboard_show(const struct lx_keyboard *req, char *out, uint32_t out_size);
 

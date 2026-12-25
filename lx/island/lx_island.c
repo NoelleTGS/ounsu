@@ -212,6 +212,23 @@ int lx_keyboard_show(const struct lx_keyboard *req, char *out, uint32_t out_size
     return HAS(keyboard_show) ? g_host->keyboard_show(req, out, out_size) : -38 /* ENOSYS */;
 }
 
+/* ABI 11. */
+void lx_tablet_watch(const uint32_t *ids, int count) {
+    if (HAS(tablet_watch)) g_host->tablet_watch(ids, count);
+}
+
+int lx_tablet_interfaces(struct lx_tablet_iface *out, int max) {
+    return HAS(tablet_interfaces) ? g_host->tablet_interfaces(out, max) : 0;
+}
+
+int lx_tablet_request(uint32_t generation, int index, int op, uint8_t *data, int size, int max) {
+    return HAS(tablet_request) ? g_host->tablet_request(generation, index, op, data, size, max) : -1;
+}
+
+int lx_tablet_read(uint32_t generation, int index, uint32_t *position, uint8_t *out, int max, int timeout_ms) {
+    return HAS(tablet_read) ? g_host->tablet_read(generation, index, position, out, max, timeout_ms) : -1;
+}
+
 void lx_display_get(struct lx_display *out) {
     if (HAS(display_get)) {
         g_host->display_get(out);

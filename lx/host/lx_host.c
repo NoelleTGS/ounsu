@@ -163,6 +163,10 @@ int main(int argc, char **argv) {
     host.log = island_log;
     host.resolve_ipv4 = lx_resolve_ipv4;
     host.input_poll = lx_input_poll;
+    host.tablet_watch = lx_tablet_watch;
+    host.tablet_interfaces = lx_tablet_interfaces;
+    host.tablet_request = lx_tablet_request;
+    host.tablet_read = lx_tablet_read;
     host.audio_open = lx_audio_open;
     host.audio_submit = lx_audio_submit;
     host.audio_queued = lx_audio_queued;
@@ -227,6 +231,7 @@ int main(int argc, char **argv) {
     lx_threads_shutdown();
     lx_audio_close();
     lx_input_shutdown();
+    lx_tablet_shutdown();
     lx_cpu_shutdown();
 #ifdef LX_VULKAN
     lx_vulkan_destroy_leftovers(); /* hbmenu needs the GPU next */

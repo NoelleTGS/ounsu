@@ -5292,6 +5292,89 @@ index 28e6a6744..15e0bb18d 100644
          {
              if (name == null)
                  return null;
+diff --git a/osu.Framework/Input/Handlers/Tablet/OpenTabletDriverHandler.cs b/osu.Framework/Input/Handlers/Tablet/OpenTabletDriverHandler.cs
+index ca7919089..fde0e2d95 100644
+--- a/osu.Framework/Input/Handlers/Tablet/OpenTabletDriverHandler.cs
++++ b/osu.Framework/Input/Handlers/Tablet/OpenTabletDriverHandler.cs
+@@ -112,6 +112,10 @@ void IAbsolutePointer.SetPosition(System.Numerics.Vector2 pos)
+         {
+             lastTabletDeviceType = TabletPenDeviceType.Unknown;
+             enqueueInput(new MousePositionAbsoluteInputFromPen { Position = new Vector2(pos.X, pos.Y), DeviceType = lastTabletDeviceType });
++#if OUNSU
++            if (OunsuNative.KeyboardCovers() == 0)
++                OunsuNative.SetTabletCursor(pos.X, pos.Y);
++#endif
+         }
+ 
+         void IRelativePointer.SetPosition(System.Numerics.Vector2 delta)
+@@ -124,6 +128,11 @@ void IRelativePointer.SetPosition(System.Numerics.Vector2 delta)
+ 
+         void IPressureHandler.SetPressure(float pressure)
+         {
++#if OUNSU
++            if (OunsuNative.KeyboardCovers() != 0)
++                pressure = 0;
++#endif
++
+             // Most important for edge cases where users have pressure set to 0 or 1 and tablets can report fuzzy data.
+             const float hysteresis_half = 0.02f;
+ 
+@@ -278,8 +287,14 @@ private void handleAuxiliaryReport(IAuxReport auxiliaryReport)
+ 
+         private void enqueueInput(IInput input)
+         {
++#if OUNSU
++            // The window is always there; the software keyboard is what can be in the way. Releases have to get through.
++            if (OunsuNative.KeyboardCovers() != 0 && input is not MouseButtonInputFromPen)
++                return;
++#else
+             if (!windowActive.Value)
+                 return;
++#endif
+ 
+             PendingInputs.Enqueue(input);
+             FrameStatistics.Increment(StatisticsCounterType.TabletEvents);
+diff --git a/osu.Framework/Input/Handlers/Tablet/TabletDriver.cs b/osu.Framework/Input/Handlers/Tablet/TabletDriver.cs
+index 597485d65..7975f39dc 100644
+--- a/osu.Framework/Input/Handlers/Tablet/TabletDriver.cs
++++ b/osu.Framework/Input/Handlers/Tablet/TabletDriver.cs
+@@ -7,6 +7,9 @@
+ using System.Threading.Tasks;
+ using Microsoft.Extensions.DependencyInjection;
+ using OpenTabletDriver;
++#if OUNSU
++using OpenTabletDriver.Configurations;
++#endif
+ using OpenTabletDriver.Plugin;
+ using OpenTabletDriver.Plugin.Components;
+ using OpenTabletDriver.Plugin.Logging;
+@@ -90,17 +93,26 @@ private async Task detectAsync(CancellationToken cancellationToken)
+ 
+         public static TabletDriver Create()
+         {
++#if OUNSU
++            // The host's USB access instead of HidSharp's, which needs udev and hidraw.
++            var configurations = new DeviceConfigurationProvider();
++            return new TabletDriver(new OunsuDeviceHub(configurations), new ReportParserProvider(), configurations);
++#else
+             IServiceCollection serviceCollection = new DriverServiceCollection()
+                 .AddTransient<TabletDriver>();
+ 
+             var provider = serviceCollection.BuildServiceProvider();
+ 
+             return provider.GetRequiredService<TabletDriver>();
++#endif
+         }
+ 
+         public new void Dispose()
+         {
+             base.Dispose();
++#if OUNSU
++            (CompositeDeviceHub as OunsuDeviceHub)?.Dispose();
++#endif
+ 
+             Log.Output -= postLog;
+         }
 diff --git a/osu.Framework/Platform/GameHost.cs b/osu.Framework/Platform/GameHost.cs
 index 967eef90f..56fe12d00 100644
 --- a/osu.Framework/Platform/GameHost.cs
@@ -5645,12 +5728,235 @@ index 588af2fa1..fb9eeabed 100644
  
      <!-- DO NOT use ProjectReference for native packaging project.
           See https://github.com/NuGet/Home/issues/4514 and https://github.com/dotnet/sdk/issues/765 . -->
+diff --git a/osu.Framework/Input/Handlers/Tablet/OunsuDeviceHub.cs b/osu.Framework/Input/Handlers/Tablet/OunsuDeviceHub.cs
+new file mode 100644
+index 000000000..af92a4381
+--- /dev/null
++++ b/osu.Framework/Input/Handlers/Tablet/OunsuDeviceHub.cs
+@@ -0,0 +1,217 @@
++// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
++// See the LICENCE file in the repository root for full licence text.
++
++#if OUNSU
++using System;
++using System.Collections.Generic;
++using System.IO;
++using System.Linq;
++using System.Text;
++using System.Threading;
++using HidSharp.Reports;
++using OpenTabletDriver.Plugin.Components;
++using OpenTabletDriver.Plugin.Devices;
++using osu.Framework.Platform;
++
++namespace osu.Framework.Input.Handlers.Tablet
++{
++    /// <summary>
++    /// OpenTabletDriver's view of the console's USB bus: the HID interfaces of the one tablet ounsu!'s host has opened
++    /// (lx/host/lx_tablet.c). The host only looks for devices OpenTabletDriver knows, so nothing else is taken from the console.
++    /// </summary>
++    internal sealed class OunsuDeviceHub : ICompositeDeviceHub, IDisposable
++    {
++        public event EventHandler<DevicesChangedEventArgs>? DevicesChanged;
++
++        private readonly ManualResetEventSlim stop = new ManualResetEventSlim();
++
++        private volatile IDeviceEndpoint[] devices = Array.Empty<IDeviceEndpoint>();
++
++        public unsafe OunsuDeviceHub(IDeviceConfigurationProvider configurations)
++        {
++            uint[] ids = configurations.TabletConfigurations
++                                       .SelectMany(c => c.DigitizerIdentifiers)
++                                       .Select(i => (uint)i.VendorID << 16 | (uint)i.ProductID)
++                                       .Distinct().ToArray();
++
++            fixed (uint* p = ids)
++                OunsuNative.WatchTablets(p, ids.Length);
++
++            new Thread(watch) { IsBackground = true, Name = "Tablet watcher" }.Start();
++        }
++
++        public IEnumerable<IDeviceEndpoint> GetDevices() => devices;
++
++        private unsafe void watch()
++        {
++            var interfaces = new OunsuNative.TabletInterface[OunsuNative.MAX_TABLET_INTERFACES];
++            uint generation = 0;
++
++            while (!stop.Wait(250))
++            {
++                int count;
++
++                fixed (OunsuNative.TabletInterface* p = interfaces)
++                    count = OunsuNative.GetTabletInterfaces(p, interfaces.Length);
++
++                uint current = count > 0 ? interfaces[0].Generation : 0;
++
++                if (current == generation)
++                    continue;
++
++                generation = current;
++
++                var previous = devices;
++                devices = Enumerable.Range(0, count).Select(i => (IDeviceEndpoint)new Endpoint(interfaces[i], i)).ToArray();
++                DevicesChanged?.Invoke(this, new DevicesChangedEventArgs(previous, devices));
++            }
++        }
++
++        public unsafe void Dispose()
++        {
++            stop.Set();
++            devices = Array.Empty<IDeviceEndpoint>();
++            OunsuNative.WatchTablets(null, 0);
++        }
++
++        IEnumerable<IDeviceHub> ICompositeDeviceHub.DeviceHubs => new[] { this };
++
++        void ICompositeDeviceHub.ConnectDeviceHub<T>() => throw new NotSupportedException();
++        void ICompositeDeviceHub.ConnectDeviceHub(IDeviceHub instance) => throw new NotSupportedException();
++        void ICompositeDeviceHub.DisconnectDeviceHub<T>() => throw new NotSupportedException();
++        void ICompositeDeviceHub.DisconnectDeviceHub(IDeviceHub instance) => throw new NotSupportedException();
++
++        private sealed class Endpoint : IDeviceEndpoint
++        {
++            public readonly uint Generation;
++            public readonly int Index;
++
++            /// <summary>Without report ids, HidSharp (which the definitions are written for) puts a 0 in front of every report.</summary>
++            public readonly bool ReportsUseID;
++
++            public int VendorID { get; }
++            public int ProductID { get; }
++            public int InputReportLength { get; } = -1;
++            public int OutputReportLength { get; } = -1;
++            public int FeatureReportLength { get; } = -1;
++
++            public string Manufacturer => string.Empty;
++            public string ProductName => FriendlyName;
++            public string FriendlyName => $"{VendorID:x4}:{ProductID:x4}";
++            public string SerialNumber => string.Empty;
++            public string DevicePath { get; }
++            public bool CanOpen => InputReportLength > 0;
++            public IDictionary<string, string> DeviceAttributes { get; }
++
++            public unsafe Endpoint(OunsuNative.TabletInterface info, int index)
++            {
++                Generation = info.Generation;
++                Index = index;
++                VendorID = info.VendorID;
++                ProductID = info.ProductID;
++                DevicePath = $"usb/{FriendlyName}/{info.Generation}/{info.Number}";
++                DeviceAttributes = new Dictionary<string, string> { ["USB_INTERFACE_NUMBER"] = info.Number.ToString() };
++
++                try
++                {
++                    var descriptor = new ReportDescriptor(new ReadOnlySpan<byte>(info.Descriptor, info.DescriptorSize).ToArray());
++
++                    ReportsUseID = descriptor.ReportsUseID;
++                    InputReportLength = descriptor.MaxInputReportLength;
++                    OutputReportLength = descriptor.MaxOutputReportLength;
++                    FeatureReportLength = descriptor.MaxFeatureReportLength;
++                }
++                catch (Exception e)
++                {
++                    OpenTabletDriver.Plugin.Log.Write("Device", $"{DevicePath}: unreadable report descriptor: {e.Message}");
++                }
++            }
++
++            public IDeviceEndpointStream Open() => new Stream(this);
++
++            public unsafe string? GetDeviceString(byte index)
++            {
++                byte* data = stackalloc byte[256];
++                data[0] = index;
++
++                int length = OunsuNative.RequestTablet(Generation, Index, OunsuNative.TabletRequest.String, data, 1, 256);
++                return length < 0 ? null : Encoding.Unicode.GetString(data, length);
++            }
++
++            public void OpenAndSendFeatureInit(byte[] initData)
++            {
++                using (var stream = Open())
++                    stream.SetFeature(initData);
++            }
++
++            public void OpenAndSendOutputInit(byte[] initData)
++            {
++                using (var stream = Open())
++                    stream.Write(initData);
++            }
++        }
++
++        private sealed class Stream : IDeviceEndpointStream
++        {
++            private readonly Endpoint endpoint;
++            private readonly byte[] buffer;
++
++            private uint position;
++            private volatile bool disposed;
++
++            public Stream(Endpoint endpoint)
++            {
++                this.endpoint = endpoint;
++                buffer = new byte[4096];
++
++                int length = endpoint.InputReportLength - (endpoint.ReportsUseID ? 0 : 1);
++
++                unsafe
++                {
++                    if (OunsuNative.RequestTablet(endpoint.Generation, endpoint.Index, OunsuNative.TabletRequest.Start, null, length, 0) < 0)
++                        throw new IOException($"Unable to read from {endpoint.DevicePath}");
++                }
++            }
++
++            public unsafe byte[] Read()
++            {
++                int offset = endpoint.ReportsUseID ? 0 : 1;
++
++                while (true)
++                {
++                    ObjectDisposedException.ThrowIf(disposed, this);
++
++                    int length;
++
++                    fixed (byte* p = buffer)
++                    fixed (uint* pos = &position)
++                        length = OunsuNative.ReadTablet(endpoint.Generation, endpoint.Index, pos, p + offset, buffer.Length - offset, 100);
++
++                    if (length < 0)
++                        throw new IOException("I/O disconnected."); // the message OpenTabletDriver knows
++
++                    if (length > 0)
++                        return buffer.AsSpan(0, length + offset).ToArray();
++                }
++            }
++
++            public void Write(byte[] data) => request(OunsuNative.TabletRequest.Write, data);
++
++            public void SetFeature(byte[] data) => request(OunsuNative.TabletRequest.SetFeature, data);
++
++            public void GetFeature(byte[] data) => request(OunsuNative.TabletRequest.GetFeature, data);
++
++            private unsafe void request(OunsuNative.TabletRequest type, byte[] data)
++            {
++                fixed (byte* p = data)
++                {
++                    if (OunsuNative.RequestTablet(endpoint.Generation, endpoint.Index, type, p, data.Length, data.Length) < 0)
++                        throw new IOException($"{type} failed on {endpoint.DevicePath}");
++                }
++            }
++
++            public void Dispose() => disposed = true;
++        }
++    }
++}
++#endif
 diff --git a/osu.Framework/Platform/OunsuNative.cs b/osu.Framework/Platform/OunsuNative.cs
 new file mode 100644
-index 000000000..787e1d3d2
+index 000000000..f56cb6ee4
 --- /dev/null
 +++ b/osu.Framework/Platform/OunsuNative.cs
-@@ -0,0 +1,74 @@
+@@ -0,0 +1,132 @@
 +// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 +// See the LICENCE file in the repository root for full licence text.
 +
@@ -5685,6 +5991,64 @@ index 000000000..787e1d3d2
 +            ounsu_display(d);
 +            return ((int)d[0], (int)d[1], (int)d[3], d[4]);
 +        }
++
++        /// <summary>struct lx_tablet_iface in lx/include/lx_abi.h.</summary>
++        [StructLayout(LayoutKind.Sequential)]
++        internal unsafe struct TabletInterface
++        {
++            public uint Generation;
++            public ushort VendorID, ProductID;
++            public uint Number;
++            public int DescriptorSize;
++            public fixed byte Descriptor[2048];
++        }
++
++        internal const int MAX_TABLET_INTERFACES = 4;
++
++        /// <summary>LX_TABLET_* in lx/include/lx_abi.h.</summary>
++        internal enum TabletRequest
++        {
++            Start,
++            Write,
++            SetFeature,
++            GetFeature,
++            String,
++        }
++
++        /// <summary>
++        /// Looks for a USB device with one of these ids (vendor &lt;&lt; 16 | product) and takes it from the console. None gives it back.
++        /// </summary>
++        [LibraryImport("ounsu", EntryPoint = "lx_tablet_watch")]
++        internal static unsafe partial void WatchTablets(uint* ids, int count);
++
++        /// <summary>
++        /// The HID interfaces of the device that was found, if any.
++        /// </summary>
++        [LibraryImport("ounsu", EntryPoint = "lx_tablet_interfaces")]
++        internal static unsafe partial int GetTabletInterfaces(TabletInterface* interfaces, int max);
++
++        /// <returns>The number of bytes transferred, or -1.</returns>
++        [LibraryImport("ounsu", EntryPoint = "lx_tablet_request")]
++        internal static unsafe partial int RequestTablet(uint generation, int index, TabletRequest request, byte* data, int size, int max);
++
++        /// <summary>
++        /// Waits for the report after <paramref name="position"/>.
++        /// </summary>
++        /// <returns>Its length, 0 if there was none in time, or -1 if the device is gone.</returns>
++        [LibraryImport("ounsu", EntryPoint = "lx_tablet_read")]
++        internal static unsafe partial int ReadTablet(uint generation, int index, uint* position, byte* report, int max, int timeout);
++
++        /// <summary>
++        /// Whether the console's software keyboard is in the way, so that the pen should do nothing.
++        /// </summary>
++        [LibraryImport("ounsu", EntryPoint = "ounsu_keyboard_covers")]
++        internal static partial int KeyboardCovers();
++
++        /// <summary>
++        /// Tells the controller cursor where the pen left the cursor, in window coordinates.
++        /// </summary>
++        [LibraryImport("ounsu", EntryPoint = "ounsu_tablet_cursor")]
++        internal static partial void SetTabletCursor(float x, float y);
 +
 +        [LibraryImport("ounsu", EntryPoint = "ounsu_keyboard_connected")]
 +        private static partial int ounsu_keyboard_connected();

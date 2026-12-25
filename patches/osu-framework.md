@@ -24,6 +24,7 @@ points it binds are implemented in `console/osu-game/shim/lx_osu.c`.
 | `Platform/SDL3/SDL3Window.Windowing.cs` | Windowed mode only (the window already covers the screen). The windowed size is pinned to the console window's size and follows it every frame (`OunsuNative.Display()`): docking, undocking and the "Switch 2" Display settings resize the SDL window and with it the swapchain. The display mode's refresh rate is the host's frame rate (60 or 120 Hz), so the frame limiters follow it |
 | `Platform/OunsuNative.cs` (new) | Bindings to the console's window: `ViWindow()` and `Display()` (size, frame rate, change serial; the call also lets the host handle the console's applet messages) |
 | `Platform/GameHost.cs` | Vulkan only, no OpenGL |
+| `Input/Handlers/Tablet/OunsuDeviceHub.cs` (new), `TabletDriver.cs`, `OpenTabletDriverHandler.cs`, `Platform/OunsuNative.cs` | USB access for OpenTabletDriver through the host (`lx/host/lx_tablet.c`) instead of HidSharp; the pen does nothing while the console's software keyboard is open |
 | `Platform/Linux/Native/Library.cs`, `Threading/AudioThread.cs` | No dlopen search paths: everything is linked statically |
 | `Timing/ThrottledFrameClock.cs` | A thread that skips its frame sleep still passes a GC safepoint (the runtime has no signals to interrupt a busy thread for the GC; without it the game hung) |
 | `Graphics/Veldrid/Vertices/VeldridVertexUtils.cs` | Vertex attributes in byte-offset order (NativeAOT's field order can differ) |

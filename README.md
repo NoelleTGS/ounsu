@@ -16,7 +16,7 @@ The game runs as a custom Linux build compiled into a single native file using N
 
 Currently working:
   - All main gameplay features and screens like main menu, song select, gameplay, and results
-  - Various control schemes:controller, touchscreen, gyro, USB keyboard and mouse, **and Joy-Con 2 mouse mode** (check [#Controls](#Controls))
+  - Various control schemes:controller, touchscreen, gyro, USB keyboard and mouse, USB drawing tablets, **and Joy-Con 2 mouse mode** (check [#Controls](#Controls))
   - Renders at 60 or 120 Hz, at the console's resolution in handheld mode (1080p) and the TV output resolution when docked (up to 4K), and swaps automatically when you dock or undock
   - Low latency audio
   - Networking features: login, beatmap downloads, leaderboards, and dashboard
@@ -24,9 +24,6 @@ Currently working:
   - No garbage collections during gameplay to ensure best performance. There are still pauses of 100 to 500 ms outside gameplay (song select, map loading, leaving a map)
   - A "Switch 2" section in the in-game settings (see #)
   - Exiting game returns to hbmenu
-
-Not working yet:
-  - Drawing tablets aren't supported, and cannot be with the current exploits we have ([source from r/switch2hacks Discord](https://discord.com/channels/1358947330115502186/1358948865469976596/1571770606716846183))
 
 ## Getting started
 
@@ -117,6 +114,7 @@ For development, open hbmenu's netloader (press **Y**) and use `nxlink -s -a <co
 | USB keyboard and mouse      | Work as on a PC (US keyboard layout)                                                        |
 | No keyboard connected       | Selecting a text box opens the console's own keyboard; OK also confirms (like Enter)         |
 | Joy-Con 2 mouse mode        | Slide a Joy-Con on a surface: it moves the cursor, L/ZL or R/ZR click, its stick scrolls    |
+| USB drawing tablet          | Works as on a PC, found through OpenTabletDriver; area and tap threshold are in osu!'s Tablet settings. |
 
 The buttons send ordinary keyboard keys, so osu!'s key binding settings can use any of them. If you have Joy-Con mouse mode enabled, it will act as an ordinary controller if you lift it off the surface.
 

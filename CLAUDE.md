@@ -98,8 +98,10 @@ default**; nxlink is only a development log channel. Never design features aroun
        interface (firmware RE). FEASIBILITY.md 2026-11-14 has the details. **2026-12-03:** usbtool-ns2 documents
        the Switch 2 usb:hs layout (FEASIBILITY.md 2026-12-03; no licence: facts only, no code);
        `probes/usbhs-tablet` proved query, acquire, bind and interrupt reads on hardware, but the tablet sends no pen
-       data until the `02 02` feature report (a control transfer, interface cmd 2, layout unknown). **Parked on that
-       layout; don't guess it on the console.**
+       data until the `02 02` feature report (a control transfer, interface cmd 2, layout unknown). **2026-12-25: works in the game**
+       (ABI 11): `lx/host/lx_tablet.c` finds tablets with usb:obsv and opens them through usb:hs, osu-framework's
+       `OunsuDeviceHub` gives them to OpenTabletDriver, so all its tablets are looked for. Five models detected on
+       hardware (FEASIBILITY.md 2026-12-25; `probes/usbhs-control`, `usbhs-rate`, `usb-list`).
     2. Not important to the user yet: HOME menu / sleep / close-from-HOME handling.
   - **Workflow:** `sh console/osu-game/build.sh` (~15 min, ILC) or `LX_SKIP_PUBLISH=1 sh console/osu-game/build.sh`
     (relink, ~70 s). Claude sends builds itself so the log can be read: `nxlink -s -a 192.168.1.177 -p ounsu/ounsu.nro
@@ -217,7 +219,7 @@ are tracked.
 | Path | What |
 |---|---|
 | `console/osu-game` | The osu! app: `Program.cs`, `ConsoleOsuGame`, `Switch2Settings.cs`, `GameplayGcSession.cs`, `HubSelfTest.cs`, `rd.xml`, `build.sh` and `shim/` (island-side C: `lx_input.c`, `lx_audio_out.c`, `lx_gc.c`, `lx_osu.c` (the `hbx*` symbols osu-framework and the reused SDL3 still look for), BASS stubs). |
-| `probes/` | One bring-up probe per step, each a kaiHEN .nro: hello-island, aot-hello, vk-island, gfx-probe, net-probe, usbhs-probe, usbhs-tablet (hub-probe runs on the PC). |
+| `probes/` | One bring-up probe per step, each a kaiHEN .nro: hello-island, aot-hello, vk-island, gfx-probe, net-probe, usbhs-probe, usbhs-tablet, usbhs-control, usbhs-rate (hub-probe runs on the PC). |
 | `src/osu-framework`, `src/osu`, `src/mysoundlib` | Patched checkouts, copied **with their uncommitted changes** (git working trees; `patches/*.diff` snapshot them via `tools/export-patches.sh`). Build outputs (bin/obj) weren't copied. |
 | `src/native/{SDL,ffmpeg,veldrid-spirv,realm-dotnet,openssl,sqlite-dl}` | Native sources (patches in `patches/`), built as **musl** static libraries by `tools/build-native.sh` into `build-lx/`. `src/veldrid-src` is an unused leftover copy. |
 | `patches/` | Diff + base commit + notes per external checkout (SDL and ffmpeg unmodified, osu, osu-framework, openssl, realm-dotnet, mysoundlib, veldrid-spirv), `sqlite.md`, and the musl toolchain recipe + syscall-hook patch (`musl.md`). |
