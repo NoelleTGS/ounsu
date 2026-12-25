@@ -167,6 +167,8 @@ int main(int argc, char **argv) {
     host.tablet_interfaces = lx_tablet_interfaces;
     host.tablet_request = lx_tablet_request;
     host.tablet_read = lx_tablet_read;
+    host.rawkeys_watch = lx_rawkeys_watch;
+    host.rawkeys_read = lx_rawkeys_read;
     host.audio_open = lx_audio_open;
     host.audio_submit = lx_audio_submit;
     host.audio_queued = lx_audio_queued;
@@ -231,7 +233,7 @@ int main(int argc, char **argv) {
     lx_threads_shutdown();
     lx_audio_close();
     lx_input_shutdown();
-    lx_tablet_shutdown();
+    lx_usb_shutdown();
     lx_cpu_shutdown();
 #ifdef LX_VULKAN
     lx_vulkan_destroy_leftovers(); /* hbmenu needs the GPU next */

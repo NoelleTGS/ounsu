@@ -127,7 +127,7 @@ The buttons send ordinary keyboard keys, so osu!'s key binding settings can use 
 | Import | Import everything in the import folder now; import new files automatically, and how often to look |
 | Gyro aiming | The button to hold (or another one, which then no longer sends its key), sensitivity, inverted axes |
 | Joy-Con mouse | Which Joy-Cons may act as a mouse (off, left, right, both), sensitivity |
-| USB keyboard and mouse | On/off, mouse sensitivity |
+| USB keyboard and mouse | On/off, mouse sensitivity; read the keyboard directly (off by default, experimental): skips the console's 125 Hz keyboard polling. The HOME menu doesn't see the keyboard while the game has it |
 | Audio output | Buffer size and number of queued buffers (lower = less delay, raise them if the sound crackles) |
 | Diagnostics | Log every garbage collection |
 

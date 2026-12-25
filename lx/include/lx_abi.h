@@ -14,7 +14,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define LX_ABI_VERSION 11
+#define LX_ABI_VERSION 12
 
 /* Private syscall numbers (above Linux's range), used by the island runtime only. */
 #define LX_SYS_UNMAPSELF 0x10000 /* (base, size): unmap the calling thread's stack and end the thread */
@@ -161,6 +161,12 @@ struct lx_host {
     int (*tablet_interfaces)(struct lx_tablet_iface *out, int max);
     int (*tablet_request)(uint32_t generation, int index, int op, uint8_t *data, int size, int max);
     int (*tablet_read)(uint32_t generation, int index, uint32_t *position, uint8_t *out, int max, int timeout_ms);
+
+    /* Version 12. USB keyboards past hid, which samples them 125 times a second (lx/host/lx_rawkeys.c). rawkeys_watch: take
+       a keyboard from the system, or give it back; hid doesn't see it meanwhile. rawkeys_read: the held keys (a bit per HID
+       usage) after the next change since *position (starts at 0): 1, 0 without a change, -1 when no keyboard is open. */
+    void (*rawkeys_watch)(int on);
+    int (*rawkeys_read)(uint32_t *position, uint8_t keys[32]);
 };
 
 /* Exported by the island. Runs the program on the given main stack and returns its exit status when the program

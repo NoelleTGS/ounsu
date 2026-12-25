@@ -14,6 +14,7 @@
  *   B (held)        -> gyro cursor (the "Switch 2" settings move it; B is then the key D)
  *   D-pad           -> arrow keys
  *   USB keyboard    -> keys + text (US layout)   USB mouse -> cursor, buttons, wheel
+ *                      (with "Read the keyboard directly" on: straight from USB, every change, not hid's 125 Hz)
  *   Joy-Con 2 mouse -> cursor, its buttons and wheel (the Joy-Con's L/ZL or R/ZR click), per side
  *
  * Joy-Con 2 mouse: a Joy-Con is "in mouse mode" from the moment its sensor tracks movement on a surface until
@@ -38,6 +39,8 @@
 
 int lx_input_poll(struct lx_input *out, uint32_t flags); /* island runtime */
 int lx_keyboard_show(const struct lx_keyboard *req, char *out, uint32_t out_size);
+void lx_rawkeys_watch(int on);
+int lx_rawkeys_read(uint32_t *position, uint8_t keys[32]);
 extern void ounsu_log(const char *text);                   /* lx_osu.c */
 
 void __real_SDL_PumpEvents(void);
@@ -390,6 +393,12 @@ void ounsu_input_set_kbmouse(int enabled, float speed) {
           (double)mouse_speed);
 }
 
+/* "Switch 2" settings: read a USB keyboard past hid (lx/host/lx_rawkeys.c). */
+void ounsu_input_set_rawkeys(int enabled) {
+    const char *e = getenv("LX_NO_KBMOUSE");
+    lx_rawkeys_watch(enabled && !(e && *e == '1'));
+}
+
 /* "Switch 2" settings: which Joy-Cons may be a mouse (sides: bit 0 left, bit 1 right) and the mouse speed. */
 void ounsu_input_set_joymouse(int sides, float speed) {
     static const char *names[] = { "off", "left Joy-Con only", "right Joy-Con only", "both Joy-Cons" };
@@ -589,8 +598,37 @@ static bool anything_held(void) {
     return false;
 }
 
+/* The keyboard read directly: its changes since the last pump, oldest first. hid doesn't know it, so the locks are kept
+   here (Num Lock starts on). The last change also goes into `input`, together with hid's keyboards. */
+#define RAW_CHANGES 32
+static uint8_t raw_keys[32], raw_changes[RAW_CHANGES][32];
+static uint32_t raw_locks = 0x400u; /* HidKeyboardModifier: 0x100 Caps Lock, 0x400 Num Lock */
+static int raw_count;
+
+static void read_raw_keys(void) {
+    static uint32_t position;
+    uint8_t keys[32];
+    int r = 0;
+    raw_count = 0;
+    while (raw_count < RAW_CHANGES && (r = lx_rawkeys_read(&position, keys)) == 1) {
+#define NEW(sc) ((keys[(sc) >> 3] & ~raw_keys[(sc) >> 3]) >> ((sc) & 7) & 1)
+        if (NEW(SDL_SCANCODE_CAPSLOCK)) raw_locks ^= 0x100u;
+        if (NEW(SDL_SCANCODE_NUMLOCKCLEAR)) raw_locks ^= 0x400u;
+#undef NEW
+        memcpy(raw_keys, keys, sizeof keys);
+        memcpy(raw_changes[raw_count++], keys, sizeof keys);
+    }
+    if (r < 0) return;
+    input.kb_connected = 1;
+    input.kb_modifiers |= raw_locks;
+}
+
+static void add_keys(uint8_t *to, const uint8_t *from) {
+    for (size_t i = 0; i < 32; i++) to[i] |= from[i];
+}
+
 /* Takes this poll's input away (which releases what osu! has as held) while the software keyboard is in the way. */
-static void hide_from_keyboard(uint64_t now) {
+static bool hide_from_keyboard(uint64_t now) {
     bool open = keyboard_open;
     if (open) {
         keyboard_was_open = true;
@@ -607,11 +645,12 @@ static void hide_from_keyboard(uint64_t now) {
         static bool reported;
         if (input.kb_connected) reported = true;
         keyboard_connected = kbmouse_on && (input.kb_connected || (keyboard_seen && !reported));
-        return;
+        return false;
     }
     uint32_t sensors = input.gyro_sensors;
     memset(&input, 0, sizeof input);
     input.gyro_sensors = sensors;
+    return true;
 }
 
 /* ---- USB drawing tablet -------------------------------------------------------------------------------------------
@@ -683,7 +722,11 @@ void __wrap_SDL_PumpEvents(void) {
                  "and Joy-Con 2 mouse active");
     }
 
-    hide_from_keyboard(now);
+    uint8_t hid_keys[32];
+    memcpy(hid_keys, input.kb_keys, sizeof hid_keys);
+    read_raw_keys();
+    add_keys(input.kb_keys, raw_keys);
+    if (hide_from_keyboard(now)) raw_count = 0;
     if (pen_moved) {
         pen_moved = false;
         cursor_x = clampf(pen_x, 0.0f, (float)(width - 1));
@@ -693,5 +736,13 @@ void __wrap_SDL_PumpEvents(void) {
     mice(window, width, height, now);
     pad(window, width, height, dt);
     gyro(window, width, height, dt);
+    for (int i = 0; i + 1 < raw_count; i++) { /* the ones before the last */
+        uint8_t last[32];
+        memcpy(last, input.kb_keys, sizeof last);
+        memcpy(input.kb_keys, hid_keys, sizeof hid_keys);
+        add_keys(input.kb_keys, raw_changes[i]);
+        keyboard(win, window, now);
+        memcpy(input.kb_keys, last, sizeof last);
+    }
     keyboard(win, window, now);
 }

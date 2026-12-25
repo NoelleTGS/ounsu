@@ -229,6 +229,15 @@ int lx_tablet_read(uint32_t generation, int index, uint32_t *position, uint8_t *
     return HAS(tablet_read) ? g_host->tablet_read(generation, index, position, out, max, timeout_ms) : -1;
 }
 
+/* ABI 12. */
+void lx_rawkeys_watch(int on) {
+    if (HAS(rawkeys_watch)) g_host->rawkeys_watch(on);
+}
+
+int lx_rawkeys_read(uint32_t *position, uint8_t keys[32]) {
+    return HAS(rawkeys_read) ? g_host->rawkeys_read(position, keys) : -1;
+}
+
 void lx_display_get(struct lx_display *out) {
     if (HAS(display_get)) {
         g_host->display_get(out);

@@ -33,6 +33,7 @@ public enum Switch2Setting
     GyroInvertX,
     GyroInvertY,
     UsbKeyboardMouse,
+    DirectKeyboard,
     MouseSpeed,
     JoyConMouse,
     JoyConMouseSpeed,
@@ -103,6 +104,7 @@ public partial class Switch2Config : IniConfigManager<Switch2Setting>
 
         // LX_NO_KBMOUSE=1 in lx-env still forces both off in the shim (escape hatch), whatever this says.
         SetDefault(Switch2Setting.UsbKeyboardMouse, true);
+        SetDefault(Switch2Setting.DirectKeyboard, false);
         SetDefault(Switch2Setting.MouseSpeed, 1f, 0.1f, 10f, 0.1f);
 
         SetDefault(Switch2Setting.JoyConMouse, "Both Joy-Cons");
@@ -194,6 +196,14 @@ public partial class Switch2Config : IniConfigManager<Switch2Setting>
         usb.ValueChanged += _ => kbMouse();
         mouseSpeed.ValueChanged += _ => kbMouse();
         kbMouse();
+
+        var direct = GetBindable<bool>(Switch2Setting.DirectKeyboard);
+
+        void directKeyboard() => Switch2Native.SetDirectKeyboard(usb.Value && direct.Value);
+
+        usb.ValueChanged += _ => directKeyboard();
+        direct.ValueChanged += _ => directKeyboard();
+        directKeyboard();
 
         var joyMouse = GetBindable<string>(Switch2Setting.JoyConMouse);
         var joyMouseSpeed = GetBindable<float>(Switch2Setting.JoyConMouseSpeed);
@@ -365,6 +375,9 @@ internal static partial class Switch2Native
     [LibraryImport("ounsu", EntryPoint = "ounsu_input_set_kbmouse")]
     private static partial void ounsu_input_set_kbmouse(int enabled, float speed);
 
+    [LibraryImport("ounsu", EntryPoint = "ounsu_input_set_rawkeys")]
+    private static partial void ounsu_input_set_rawkeys(int enabled);
+
     [LibraryImport("ounsu", EntryPoint = "ounsu_input_set_joymouse")]
     private static partial void ounsu_input_set_joymouse(int sides, float speed);
 
@@ -381,6 +394,8 @@ internal static partial class Switch2Native
         ounsu_input_set_gyro(button, speedX, speedY, invertX ? 1 : 0, invertY ? 1 : 0);
 
     public static void SetKeyboardMouse(bool enabled, float speed) => ounsu_input_set_kbmouse(enabled ? 1 : 0, speed);
+
+    public static void SetDirectKeyboard(bool enabled) => ounsu_input_set_rawkeys(enabled ? 1 : 0);
 
     public static void SetJoyConMouse(int sides, float speed) => ounsu_input_set_joymouse(sides, speed);
 
@@ -419,6 +434,8 @@ internal static partial class Switch2Native
         Program.Log($"switch2 settings: gyro button {button}, speed {speedX} / {speedY}, invert {invertX} / {invertY}");
 
     public static void SetKeyboardMouse(bool enabled, float speed) => Program.Log($"switch2 settings: usb keyboard/mouse {enabled}, mouse speed {speed}");
+
+    public static void SetDirectKeyboard(bool enabled) => Program.Log($"switch2 settings: read the keyboard directly {enabled}");
 
     public static void SetJoyConMouse(int sides, float speed) => Program.Log($"switch2 settings: joy-con mouse sides {sides}, speed {speed}");
 
@@ -679,6 +696,15 @@ public partial class Switch2Section : SettingsSection
                     Caption = "Use USB keyboard and mouse",
                     Current = config.GetBindable<bool>(Switch2Setting.UsbKeyboardMouse),
                 }),
+                new SettingsItemV2(new FormCheckBox
+                {
+                    Caption = "Read the keyboard directly",
+                    HintText = "Skips the console's 125 Hz keyboard polling, so key presses register sooner. Experimental: if the keyboard stops working, unplug it and plug it back in.",
+                    Current = config.GetBindable<bool>(Switch2Setting.DirectKeyboard),
+                })
+                {
+                    Keywords = new[] { "polling", "rate", "latency", "hz", "usb" },
+                },
                 new SettingsItemV2(new FormSliderBar<float>
                 {
                     Caption = "USB mouse sensitivity",

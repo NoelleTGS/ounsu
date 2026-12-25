@@ -735,3 +735,28 @@ Tablet: Wacom CTL-671 (056a:0301) with a custom high-polling-rate firmware. Open
   and on in the settings works: ResetDevice, enumerated again after 300 ms, opened again. Clean exit, tablet given back.
   The user: aim as expected on all of them, and tapping clicks on the four with normal firmware (the CTL-671's has no
   pen tap).
+
+## 2026-12-25: keyboards read directly in the game (built, not run yet)
+
+- `lx/host/lx_usb.c` now has the usb:hs/usb:obsv part of the tablet code, with one thread per device; `lx_tablet.c` and
+  the new `lx_rawkeys.c` (ABI 12) are its two users and share the one usb:hs session. Setting "Read the keyboard
+  directly", off by default.
+- Only interface class 03/01/01 of one keyboard is taken, which is what usbhs-rate proved with the Wooting 80HE. Left to
+  hid: devices with a boot mouse interface (03/01/02) as well, and tablets OpenTabletDriver knows.
+- Reports are read by their report descriptor (`lx_hid_keys.h`: key bitmaps and key code lists, report ids).
+  `tools/test-hid-keys.c` runs it on a PC with the Wooting's real descriptor, the boot layout and damaged descriptors.
+- Each change of the held keys is queued, and the shim turns every one into key events, so a press and release between two
+  polls isn't lost. The log gives the changes, those within 7 ms of the last one and the time until the game read them.
+- Untested: a tablet and a keyboard at the same time, any keyboard but the Wooting, sleep, giving back on switching off.
+- **Run rawkeys-game-1 (2026-12-25): works, Wooting 80HE and CTL-671 at the same time.** 544 key changes, 18 of them
+  within 7 ms of the last one (shortest 621 us); the game read them 513 us after arrival on average, 993 us at most (a
+  second, short stretch: 3366 us at most). The tablet sent 200031 reports meanwhile. Switching the setting off gave the
+  keyboard back without a replug (enumerated again after 300 ms, hid: connected); the exit reset and closed it the same
+  way. The user tested typing, a map and the keyboard after the exit: all fine. Not tested yet: other
+  keyboards, sleep.
+- **Run rawkeys-game-2 (2026-12-25): unplugging and replugging the keyboard while it is read directly works**, twice in
+  one run (794 key changes after the second time; the user: works perfectly). Open: at the exit, right after the tablet
+  was given back, the keyboard was no longer listed under its instance ("a transfer never finished", "gone, nothing to
+  give back"), so it got no reset. Either it was unplugged at that moment or something enumerated it again, perhaps the
+  tablet's reset; rawkeys-game-1 closed normally with the same two devices. If a keyboard is ever dead after an exit,
+  look here first.

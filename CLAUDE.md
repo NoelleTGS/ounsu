@@ -99,7 +99,8 @@ default**; nxlink is only a development log channel. Never design features aroun
        the Switch 2 usb:hs layout (FEASIBILITY.md 2026-12-03; no licence: facts only, no code);
        `probes/usbhs-tablet` proved query, acquire, bind and interrupt reads on hardware, but the tablet sends no pen
        data until the `02 02` feature report (a control transfer, interface cmd 2, layout unknown). **2026-12-25: works in the game**
-       (ABI 11): `lx/host/lx_tablet.c` finds tablets with usb:obsv and opens them through usb:hs, osu-framework's
+       (ABI 11): `lx/host/lx_tablet.c` finds tablets with usb:obsv and opens them through usb:hs (`lx_usb.c`, shared
+       with `lx_rawkeys.c`, ABI 12: keyboards past hid's 125 Hz, a setting, works on hardware), osu-framework's
        `OunsuDeviceHub` gives them to OpenTabletDriver, so all its tablets are looked for. Five models detected on
        hardware (FEASIBILITY.md 2026-12-25; `probes/usbhs-control`, `usbhs-rate`, `usb-list`).
     2. Not important to the user yet: HOME menu / sleep / close-from-HOME handling.
