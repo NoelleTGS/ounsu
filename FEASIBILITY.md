@@ -675,7 +675,7 @@ Tablet: Wacom CTL-671 (056a:0301) with a custom high-polling-rate firmware. Open
 
 - **CTL-671 with the user's firmware: 999.6 reports/s** (17535 reports, no pause; interval median 1000 us, 1-99 %
   939-1059 us, max 5003 us once). 17533 of 17534 had a new X/Y. Doesn't show whether the sensor itself scans that often.
-- **Wooting 80HE (31e3:1402): usb:hs hands over a keyboard too**, all rc 0, clean teardown. The filter's interface class
+- **A keyboard with a fast report rate: usb:hs hands over a keyboard too**, all rc 0, clean teardown. The filter's interface class
   fields work: VID:PID + 03/01/01 picked interface 1 (endpoint 0x82, mps 28). The profile's byte at 0x33 is 1 for
   every device, bulk 512 and 1024 ones included (usb-list-1), so it is not the speed. The bus speed here is therefore
   unknown: on a PC this keyboard runs at 480 Mbit/s, where interval 1 means 125 us.
@@ -741,14 +741,14 @@ Tablet: Wacom CTL-671 (056a:0301) with a custom high-polling-rate firmware. Open
 - `lx/host/lx_usb.c` now has the usb:hs/usb:obsv part of the tablet code, with one thread per device; `lx_tablet.c` and
   the new `lx_rawkeys.c` (ABI 12) are its two users and share the one usb:hs session. Setting "Read the keyboard
   directly", off by default.
-- Only interface class 03/01/01 of one keyboard is taken, which is what usbhs-rate proved with the Wooting 80HE. Left to
+- Only interface class 03/01/01 of one keyboard is taken, which is what usbhs-rate proved with one keyboard. Left to
   hid: devices with a boot mouse interface (03/01/02) as well, and tablets OpenTabletDriver knows.
 - Reports are read by their report descriptor (`lx_hid_keys.h`: key bitmaps and key code lists, report ids).
-  `tools/test-hid-keys.c` runs it on a PC with the Wooting's real descriptor, the boot layout and damaged descriptors.
+  `tools/test-hid-keys.c` runs it on a PC with a real key bitmap descriptor, the boot layout and damaged descriptors.
 - Each change of the held keys is queued, and the shim turns every one into key events, so a press and release between two
   polls isn't lost. The log gives the changes, those within 7 ms of the last one and the time until the game read them.
-- Untested: a tablet and a keyboard at the same time, any keyboard but the Wooting, sleep, giving back on switching off.
-- **Run rawkeys-game-1 (2026-12-25): works, Wooting 80HE and CTL-671 at the same time.** 544 key changes, 18 of them
+- Untested: a tablet and a keyboard at the same time, other keyboards, sleep, giving back on switching off.
+- **Run rawkeys-game-1 (2026-12-25): works, a keyboard and a tablet at the same time.** 544 key changes, 18 of them
   within 7 ms of the last one (shortest 621 us); the game read them 513 us after arrival on average, 993 us at most (a
   second, short stretch: 3366 us at most). The tablet sent 200031 reports meanwhile. Switching the setting off gave the
   keyboard back without a replug (enumerated again after 300 ms, hid: connected); the exit reset and closed it the same
@@ -769,3 +769,8 @@ Tablet: Wacom CTL-671 (056a:0301) with a custom high-polling-rate firmware. Open
   one, shortest 592 us), read by the game after 499 us on average, 984 us at most. Exit: keyboard given back, then the
   tablet, both normally. Open: rawkeys-game-2 lost the keyboard twice within about 10 s; whether both were the user's
   unplugging isn't known. The log now says when a device was lost and for how long.
+- **Run keyboards-game-1 (2026-12-25): two more keyboards read directly**, three in all, swapped while the game ran; the
+  user: all work perfectly. These two have a boot interface with 8-byte reports (6 keys) instead of a key bitmap. With one
+  of them hid still says "connected" while we have that interface, so it probably keeps another one of the same keyboard,
+  whose keys the shim adds. Shortest gaps between changes 940 us and 5982 us. Given back normally at the exit. Not tested
+  yet: sleep, a receiver for keyboard and mouse.

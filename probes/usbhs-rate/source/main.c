@@ -33,7 +33,7 @@
 
 typedef struct { const char *name; u16 vid, pid; bool keyboard; } Device;
 static const Device tablet_device = {"Wacom CTL-671", 0x056a, 0x0301, false};
-static const Device keyboard_device = {"Wooting 80HE", 0x31e3, 0x1402, true};
+static const Device keyboard_device = {"Keyboard", 0x31e3, 0x1402, true};
 
 // The 0x20-byte filter (usbtool-ns2's layout): a criterion counts only when its `present` byte is 1.
 typedef struct { u8 present; u8 pad; u16 value; } FilterU16;
