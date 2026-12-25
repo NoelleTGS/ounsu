@@ -80,6 +80,8 @@ struct usb_dev {
     u32 id;       /* the open device's instance (profile_instance) */
     u32 used[32]; /* instances already opened once */
     u32 used_count;
+    u64 lost;     /* tick; when the last one went away by itself, 0 = given back */
+    u16 lost_vid, lost_pid;
     Thread thread;
     int thread_state; /* 0 not started, 1 running, -1 failed */
 };

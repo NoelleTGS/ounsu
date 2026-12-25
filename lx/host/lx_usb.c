@@ -220,8 +220,10 @@ int usb_reap(struct pipe *p, XferReport *rep) {
 
 static void pipe_cancel(struct pipe *p) {
     XferReport rep;
-    if (p->pending && serviceIsActive(&p->ep) && R_SUCCEEDED(serviceDispatchIn(&p->ep, 3, p->xfer)))
-        if (!usb_reap(p, &rep) && R_SUCCEEDED(svcWaitSynchronizationSingle(p->event, SECOND))) usb_reap(p, &rep);
+    if (!p->pending || !serviceIsActive(&p->ep) || usb_reap(p, &rep)) return; /* or it had finished already */
+    serviceDispatchIn(&p->ep, 3, p->xfer); /* refused when the device is gone: then the read ends by itself */
+    svcWaitSynchronizationSingle(p->event, SECOND);
+    usb_reap(p, &rep);
 }
 
 static void close_pipe(struct pipe *p) {
@@ -350,6 +352,17 @@ static int stays_attached(struct usb_dev *d, int ms) {
     return 1;
 }
 
+/* The open device is listed again under a new instance, `ms` at most from now. */
+static int came_back(struct usb_dev *d, int ms) {
+    for (;; ms -= 100) {
+        int n = usb_list(d);
+        for (int i = 0; i < n; i++)
+            if (profile_vid(&d->list[i]) == d->vid && profile_pid(&d->list[i]) == d->pid && !is_used(d, &d->list[i])) return 1;
+        if (ms <= 0) return 0;
+        svcSleepThread(100 * MS);
+    }
+}
+
 static void detach(struct usb_dev *d, int give_back) {
     int unfinished = 0;
     for (int i = 0; i < d->open; i++) {
@@ -360,7 +373,10 @@ static void detach(struct usb_dev *d, int give_back) {
         unfinished |= f->ctrl_pending;
     }
     if (give_back && d->open && !unfinished && !stays_attached(d, 1000)) {
-        lx_logf("%s: gone, nothing to give back", d->name);
+        /* Unplugged, or the system enumerated it again by itself: let go only once it is all there, as after a reset. */
+        const int back = came_back(d, 1000);
+        if (back) svcSleepThread(300 * MS);
+        lx_logf("%s: gone, %s", d->name, back ? "but listed again already" : "nothing to give back");
     } else if (give_back && d->open && !unfinished) {
         Result rc = serviceDispatch(&d->iface[0].s, 5); /* ResetDevice */
         int back = 0, ms = 0;
@@ -443,6 +459,9 @@ static void worker(void *arg) {
             continue;
         }
         lx_logf("%s: %04x:%04x plugged in, instance %u, %d interface(s)", d->name, d->vid, d->pid, d->id, expected);
+        if (d->lost && d->lost_vid == d->vid && d->lost_pid == d->pid)
+            lx_logf("%s: it was away for %lu ms or less", d->name, (unsigned long)(armTicksToNs(armGetSystemTick() - d->lost) / MS));
+        d->lost = 0;
 
         u32 reports = 0;
         const char *why = "not usable";
@@ -454,7 +473,13 @@ static void worker(void *arg) {
         g_attached_at = armGetSystemTick();
         mutexUnlock(&g_bus);
         if (ok) why = d->run(d, &reports);
-        lx_logf("%s: %04x:%04x stopped after %u reports: %s", d->name, d->vid, d->pid, reports, why);
+        lx_logf("%s: %04x:%04x stopped after %u reports: %s (at %lu ms)", d->name, d->vid, d->pid, reports, why,
+                (unsigned long)(lx_monotonic_ns() / MS));
+        if (ok && !d->quit && d->enabled() && d->wanted(d->vid, d->pid)) {
+            d->lost = armGetSystemTick();
+            d->lost_vid = d->vid;
+            d->lost_pid = d->pid;
+        }
         d->closing();
         mutexLock(&g_bus);
         detach(d, ok);
@@ -499,17 +524,20 @@ void usb_dev_changed(struct usb_dev *d) {
     if (d->thread_state == 1) ueventSignal(&d->change);
 }
 
-/* At exit: hbmenu runs in this same process, so the threads have to be gone and the devices given back. */
+/* At exit: hbmenu runs in this same process, so the threads have to be gone and the devices given back. The keyboard goes
+   first and alone: giving the tablet back seems to make the system enumerate the keyboard again (rawkeys-game-2). */
 void lx_usb_shutdown(void) {
     int stuck = 0;
-    for (int i = 0; i < 2; i++) {
-        if (!g_devs[i]) continue;
-        g_devs[i]->quit = 1;
-        ueventSignal(&g_devs[i]->change);
+    if (g_devs[0] && g_devs[1] && g_devs[1]->boot_keyboards) {
+        struct usb_dev *first = g_devs[1];
+        g_devs[1] = g_devs[0];
+        g_devs[0] = first;
     }
     for (int i = 0; i < 2; i++) {
         struct usb_dev *d = g_devs[i];
         if (!d) continue;
+        d->quit = 1;
+        ueventSignal(&d->change);
         if (R_SUCCEEDED(waitSingleHandle(d->thread.handle, 10 * SECOND))) {
             threadClose(&d->thread);
         } else {

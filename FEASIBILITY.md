@@ -760,3 +760,12 @@ Tablet: Wacom CTL-671 (056a:0301) with a custom high-polling-rate firmware. Open
   give back"), so it got no reset. Either it was unplugged at that moment or something enumerated it again, perhaps the
   tablet's reset; rawkeys-game-1 closed normally with the same two devices. If a keyboard is ever dead after an exit,
   look here first.
+- **The keyboard was not unplugged at the end of rawkeys-game-2** (the user), so the system enumerated it again by itself.
+  At the start of runs 2 and 3 its instance number also changed while the tablet was being opened: opening or giving back
+  the tablet probably does it (not proven). "A transfer never finished" was wrong: `pipe_cancel` didn't look for the
+  finished read when the cancel was refused. Fixed; at the exit the keyboard is now given back first, alone, and a device
+  that is listed again by itself is let go only once it is back.
+- **Run rawkeys-game-3 (2026-12-25, no cable touched, 171 s):** no dropout, 1557 key changes (30 within 7 ms of the last
+  one, shortest 592 us), read by the game after 499 us on average, 984 us at most. Exit: keyboard given back, then the
+  tablet, both normally. Open: rawkeys-game-2 lost the keyboard twice within about 10 s; whether both were the user's
+  unplugging isn't known. The log now says when a device was lost and for how long.
